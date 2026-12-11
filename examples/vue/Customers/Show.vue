@@ -12,7 +12,7 @@ const props = defineProps({
 })
 
 const form = useForm({ amount: '', method: 'cash' })
-const payment = props.negotiate.forms.payment
+const payment = (props.embassy || props.negotiate).forms.payment
 </script>
 
 <template>

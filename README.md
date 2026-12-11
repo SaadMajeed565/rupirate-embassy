@@ -67,7 +67,7 @@ No bot logic in controllers. The same URL negotiates:
 
 | Visitor | Response |
 |---|---|
-| Browser | Inertia `Customers/Show`, props = `negotiate` (resolved strings/lists/forms) + your raw data |
+| Browser | Inertia `Customers/Show`, props = `embassy` (resolved strings/lists/forms) + your raw data |
 | AI user-agent (GPTBot, ClaudeBot, …) | Plain agent HTML, real `<form>` with hidden `_negotiate_token` |
 | `Accept: text/markdown`, or `/customers/42.md` | Agent markdown with a described `[Action]` block |
 
