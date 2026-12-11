@@ -20,6 +20,6 @@ Route::post('/customers/{customer}/payments', [CustomerController::class, 'store
 //
 //   ->withMiddleware(function (Middleware $middleware) {
 //       $middleware->prepend(
-//           \Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware::class
+//           \Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware::class
 //       );
 //   })

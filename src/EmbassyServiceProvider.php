@@ -44,7 +44,7 @@ class EmbassyServiceProvider extends ServiceProvider
         //   'embassy.format' — global: strip .md before routing.
         //     Register in bootstrap/app.php:
         //       ->withMiddleware(fn (Middleware $m) =>
-        //           $m->prepend(\Rupirate\Negotiate\Http\Middleware\EmbassyFormatMiddleware::class))
+        //           $m->prepend(\Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware::class))
         //   'embassy.token' — on agent form submit routes, AFTER auth
         //     and throttle middleware so 401/429 do not burn the token:
         //       ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment'])

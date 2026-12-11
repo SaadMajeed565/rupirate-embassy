@@ -100,7 +100,7 @@ Two pieces, both opt-in and explicit:
 ```php
 ->withMiddleware(function (Middleware $middleware) {
     $middleware->prepend(
-        \Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware::class
+        \Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware::class
     );
 })
 ```

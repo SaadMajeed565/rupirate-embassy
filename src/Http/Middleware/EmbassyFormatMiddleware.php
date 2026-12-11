@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Register GLOBALLY and FIRST (before routing), in bootstrap/app.php:
  *
  *   ->withMiddleware(function (Middleware $middleware) {
- *       $middleware->prepend(\Rupirate\Negotiate\Http\Middleware\EmbassyFormatMiddleware::class);
+ *       $middleware->prepend(\Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware::class);
  *   })
  *
  * As route middleware it would run too late — routing would already have
