@@ -22,7 +22,7 @@ use Rupirate\Negotiate\Core\Parser;
 use Rupirate\Negotiate\Exceptions\NegotiateConfigException;
 
 /**
- * Negotiate::page('customers.show', $data) — one .nyml definition serves
+ * Embassy::page('customers.show', $data) — one .nyml definition serves
  * the human Inertia/Vue page and AI agents, from the same controller data.
  *
  * Visitor detection chooses the output format only. It must never change
@@ -31,8 +31,8 @@ use Rupirate\Negotiate\Exceptions\NegotiateConfigException;
  * authorization as any other request from the same session.
  *
  * Human props shape: the resolved NYML payload (strings/lists/forms) is
- * passed under the `negotiate` prop; the raw controller $data is passed
- * alongside it (a data key named `negotiate` is reserved and overwritten).
+ * passed under the `embassy` prop (and `negotiate` for BC); the raw controller $data is passed
+ * alongside it (those keys are reserved and overwritten).
  */
 class NegotiateManager
 {
@@ -66,7 +66,7 @@ class NegotiateManager
 
             return Inertia::render(
                 $component ?? $this->componentFor($key),
-                array_merge($data, ['negotiate' => $props])
+                array_merge($data, ['embassy' => $props, 'negotiate' => $props])
             );
         }
 
@@ -75,9 +75,9 @@ class NegotiateManager
             'routes' => $this->routeResolver(),
             'base_url' => $this->baseUrl($request),
             'strict' => $this->strict(),
-            'mark_untrusted' => (bool) $this->config->get('negotiate.mark_untrusted', true),
+            'mark_untrusted' => (bool) $this->config->get('embassy.mark_untrusted', true),
             'token_ttl' => null, // per-form ttl: in the .nyml wins; else core default
-            'default_ttl' => (int) $this->config->get('negotiate.token_ttl', 900),
+            'default_ttl' => (int) $this->config->get('embassy.token_ttl', 900),
             'user_id' => $this->userId($request),
             'session_id' => $this->sessionId($request),
             'filename' => $filename,
@@ -100,7 +100,7 @@ class NegotiateManager
     /** 'customers.show' -> 'Customers/Show', config-overridable. */
     public function componentFor(string $key): string
     {
-        $override = $this->config->get('negotiate.components.' . $key);
+        $override = $this->config->get('embassy.components.' . $key);
         if (is_string($override) && $override !== '') {
             return $override;
         }
@@ -112,7 +112,7 @@ class NegotiateManager
 
     public function secret(): ?string
     {
-        $secret = $this->config->get('negotiate.secret');
+        $secret = $this->config->get('embassy.secret');
         if (is_string($secret) && $secret !== '') {
             return $secret;
         }
@@ -129,7 +129,7 @@ class NegotiateManager
 
     public function strict(): bool
     {
-        $strict = $this->config->get('negotiate.strict');
+        $strict = $this->config->get('embassy.strict');
         if ($strict !== null) {
             return filter_var($strict, FILTER_VALIDATE_BOOLEAN);
         }
@@ -139,7 +139,7 @@ class NegotiateManager
 
     public function claimStore(): ClaimStore
     {
-        $store = $this->config->get('negotiate.claim_store')
+        $store = $this->config->get('embassy.claim_store')
             ?: $this->config->get('cache.default');
 
         $driver = $this->config->get('cache.stores.' . $store . '.driver');
@@ -241,7 +241,7 @@ class NegotiateManager
             $tokenPayload['params'] ?? [],
             $tokenPayload['method'] ?? 'POST',
             [
-                'ttl' => $resolvedForm['ttl'] ?? (int) $this->config->get('negotiate.token_ttl', 900),
+                'ttl' => $resolvedForm['ttl'] ?? (int) $this->config->get('embassy.token_ttl', 900),
                 'sub' => $tokenPayload['sub'] ?? null,
                 'user_id' => $this->userId($request),
                 'session_id' => $this->sessionId($request),
@@ -271,13 +271,18 @@ class NegotiateManager
     {
         $parts = explode('.', $key);
         $nodeKey = array_pop($parts);
-        $path = rtrim((string) $this->config->get('negotiate.path'), '/')
+        $path = rtrim((string) $this->config->get('embassy.path'), '/')
             . '/' . implode('/', $parts) . '.nyml';
 
         if (! is_file($path)) {
-            throw new NegotiateConfigException(
-                "NYML definition not found for '{$key}': expected {$path}"
-            );
+            $legacy = resource_path('negotiate/' . implode('/', $parts) . '.nyml');
+            if (is_file($legacy)) {
+                $path = $legacy;
+            } else {
+                throw new NegotiateConfigException(
+                    "NYML definition not found for '{$key}': expected {$path}"
+                );
+            }
         }
 
         $tree = Parser::parse(file_get_contents($path), basename($path));
@@ -313,7 +318,7 @@ class NegotiateManager
 
     private function baseUrl(Request $request): ?string
     {
-        return $this->config->get('negotiate.base_url')
+        return $this->config->get('embassy.base_url')
             ?: $request->getSchemeAndHttpHost();
     }
 

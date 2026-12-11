@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use Illuminate\Http\Request;
-use Rupirate\Negotiate\Facades\Negotiate;
+use Rupirate\Negotiate\Facades\Embassy;
 
 class CustomerController extends Controller
 {
@@ -16,7 +16,7 @@ class CustomerController extends Controller
         // other request from the same session. No bot logic here.
         $this->authorize('view', $customer);
 
-        return Negotiate::page('customers.show', [
+        return Embassy::page('customers.show', [
             'customer' => $customer->only('id', 'name', 'balance'),
             'invoices' => $customer->invoices()
                 ->latest()->limit(10)

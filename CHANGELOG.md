@@ -28,5 +28,5 @@ First usable release, implementing NYML spec v0.3.
 - Visitor detection: AI user-agents, `Accept: text/markdown`, `.md` suffix
   stripped before routing. Detection chooses format only, never access.
 - Auto-discovery service provider + `Negotiate` facade alias, publishable
-  config (`--tag=negotiate-config`), `negotiate.format` /
+  config (`--tag=embassy-config`), `embassy.format` /
   `negotiate.token` middleware aliases.

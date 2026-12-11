@@ -44,7 +44,7 @@ class NegotiateFormatMiddleware
                 $server,
                 $content === '' ? null : $content,
             );
-            $request->attributes->set('negotiate_format', 'agent_markdown');
+            $request->attributes->set('embassy_format', 'agent_markdown');
         }
 
         $response = $next($request);

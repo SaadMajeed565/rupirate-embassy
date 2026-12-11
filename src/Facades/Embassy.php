@@ -12,10 +12,10 @@ use Inertia\Response as InertiaResponse;
  *
  * @see \Rupirate\Negotiate\NegotiateManager
  */
-class Negotiate extends Facade
+class Embassy extends Facade
 {
     protected static function getFacadeAccessor(): string
     {
-        return 'negotiate';
+        return 'embassy';
     }
 }

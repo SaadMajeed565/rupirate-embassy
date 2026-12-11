@@ -9,12 +9,12 @@ use Illuminate\Support\Facades\Route;
 Route::get('/customers/{customer}', [CustomerController::class, 'show'])
     ->name('customers.show');
 
-// Agent form submits: negotiate.token AFTER auth + throttle so 401/429
+// Agent form submits: embassy.token AFTER auth + throttle so 401/429
 // do not burn the one-time token. Parameters name the NYML page + form
 // owner so validation failures re-render the form with a fresh token.
 Route::post('/customers/{customer}/payments', [CustomerController::class, 'storePayment'])
     ->name('payments.store')
-    ->middleware(['auth', 'throttle:60,1', 'negotiate.token:customers.show,payment']);
+    ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment']);
 
 // Also register the .md stripper globally in bootstrap/app.php:
 //

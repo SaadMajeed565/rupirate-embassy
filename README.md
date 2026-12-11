@@ -18,7 +18,7 @@ public function show(Customer $customer)
 {
     $this->authorize('view', $customer);
 
-    return Negotiate::page('customers.show', [
+    return Embassy::page('customers.show', [
         'customer' => $customer->only('id', 'name', 'balance'),
         'invoices' => $invoices,
     ]);
@@ -107,7 +107,7 @@ Use `"symlink": false` to copy instead. Then:
 
 ```bash
 composer update rupirate/embassy
-php artisan vendor:publish --tag=negotiate-config   # optional; defaults work
+php artisan vendor:publish --tag=embassy-config   # optional; defaults work
 ```
 
 The service provider and `Negotiate` facade alias are auto-discovered.
@@ -134,7 +134,7 @@ form with a fresh token:
 ```php
 Route::post('/customers/{customer}/payments', [CustomerController::class, 'storePayment'])
     ->name('payments.store')
-    ->middleware(['auth', 'throttle:60,1', 'negotiate.token:customers.show,payment']);
+    ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment']);
 ```
 
 Your controller stays normal Laravel: validate, save, redirect with a flash
@@ -146,18 +146,18 @@ redirect:
 | Success (controller redirect) | `200` + `Location` header + next-page link, flash message as body |
 | Validation failed | `422`, errors + previous input (passwords/tokens/cards never echoed) + form with a **fresh** token; the old token stays claimed |
 | Token invalid / expired / wrong user or session | generic `403` (no oracle for which check failed) |
-| Token already used | `409` + check-result link when `NEGOTIATE_CHECK_URL` is set |
+| Token already used | `409` + check-result link when `EMBASSY_CHECK_URL` is set |
 
 Session CSRF: a request carrying `_negotiate_token` to a route protected by
-`negotiate.token` is exempt from session CSRF — the signed token bound to
+`embassy.token` is exempt from session CSRF — the signed token bound to
 the user/session is the CSRF defence, and invalid tokens are rejected before
-your controller runs. Without `negotiate.token` on the route there is no
+your controller runs. Without `embassy.token` on the route there is no
 exemption (fails closed). Human forms keep normal session CSRF; no agent
 token ever appears in human props.
 
 ## Vue side
 
-`Negotiate::page('customers.show', …)` renders Inertia component
+`Embassy::page('customers.show', …)` renders Inertia component
 `Customers/Show` by convention (override per call with `component:` or in
 config). Props: your raw data, plus `negotiate` = `{ strings, lists, forms }`
 resolved server-side from the `.nyml` file. Strings are plain text, or link
@@ -168,18 +168,18 @@ both, render with `{{ }}`, **never `v-html`**. See
 
 ## Configuration
 
-`config/negotiate.php` (publish with `--tag=negotiate-config`):
+`config/embassy.php` (publish with `--tag=embassy-config`):
 
 | Env | Default | Meaning |
 |---|---|---|
-| `NEGOTIATE_PATH` | `resource_path('negotiate')` | Where `.nyml` files live |
-| `NEGOTIATE_SECRET` | derived from `APP_KEY` | Token signing secret |
-| `NEGOTIATE_STRICT` | strict except production | Missing data throws vs renders empty + logs |
-| `NEGOTIATE_MARK_UNTRUSTED` | `true` | Untrusted-data notice on agent outputs |
-| `NEGOTIATE_TOKEN_TTL` | `900` | Default token lifetime, seconds (per-form `ttl:` wins) |
-| `NEGOTIATE_CLAIM_STORE` | default cache store | Shared atomic store for one-time claims |
-| `NEGOTIATE_BASE_URL` | `APP_URL` / request host | Absolute URLs in markdown action blocks |
-| `NEGOTIATE_CHECK_URL` | — | Check-result URL sent on `409` |
+| `EMBASSY_PATH` | `resource_path('embassy')` | Where `.nyml` files live |
+| `EMBASSY_SECRET` | derived from `APP_KEY` | Token signing secret |
+| `EMBASSY_STRICT` | strict except production | Missing data throws vs renders empty + logs |
+| `EMBASSY_MARK_UNTRUSTED` | `true` | Untrusted-data notice on agent outputs |
+| `EMBASSY_TOKEN_TTL` | `900` | Default token lifetime, seconds (per-form `ttl:` wins) |
+| `EMBASSY_CLAIM_STORE` | default cache store | Shared atomic store for one-time claims |
+| `EMBASSY_BASE_URL` | `APP_URL` / request host | Absolute URLs in markdown action blocks |
+| `EMBASSY_CHECK_URL` | — | Check-result URL sent on `409` |
 
 Also in config: `components` (page → Vue component overrides) and
 `ai_user_agents` (the detection list).
@@ -232,11 +232,11 @@ vendor/bin/phpunit --testsuite=Feature
 ## Production checklist
 
 - Use a shared atomic cache store for claims (`redis` / `memcached` / `database`); `file`/`array` are rejected in production.
-- Keep `APP_KEY` / `NEGOTIATE_SECRET` stable and secret; rotating them invalidates outstanding agent tokens.
-- Apply `negotiate.token:page,form` after `auth` and `throttle` on every agent-submitted write route.
+- Keep `APP_KEY` / `EMBASSY_SECRET` stable and secret; rotating them invalidates outstanding agent tokens.
+- Apply `embassy.token:page,form` after `auth` and `throttle` on every agent-submitted write route.
 - Authorize in the controller and pass only data the current user may see; agent format never grants access.
 - Enforce application-level idempotency for real side effects (payments/orders). One-time tokens prevent replay of the same token, not a second intentional submit from a fresh form.
-- Keep `negotiate.token` route params (`page,form`) in place so 422 responses can re-render a fresh form; keep form labels static.
+- Keep `embassy.token` route params (`page,form`) in place so 422 responses can re-render a fresh form; keep form labels static.
 
 ## Known gaps (v0.3.x)
 

@@ -8,28 +8,28 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Orchestra\Testbench\TestCase;
 use Rupirate\Negotiate\Core\ActionToken;
-use Rupirate\Negotiate\Facades\Negotiate;
+use Rupirate\Negotiate\Facades\Embassy;
 use Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware;
-use Rupirate\Negotiate\NegotiateServiceProvider;
+use Rupirate\Negotiate\EmbassyServiceProvider;
 
 class NegotiateIntegrationTest extends TestCase
 {
     protected function getPackageProviders($app): array
     {
-        return [\Inertia\ServiceProvider::class, NegotiateServiceProvider::class];
+        return [\Inertia\ServiceProvider::class, EmbassyServiceProvider::class];
     }
 
     protected function getPackageAliases($app): array
     {
-        return ['Negotiate' => Negotiate::class];
+        return ['Embassy' => Embassy::class];
     }
 
     protected function defineEnvironment($app): void
     {
         $app['config']->set('app.key', 'base64:' . base64_encode(random_bytes(32)));
-        $app['config']->set('negotiate.path', __DIR__ . '/../fixtures/negotiate');
-        $app['config']->set('negotiate.secret', 'test-secret');
-        $app['config']->set('negotiate.base_url', 'https://example.test');
+        $app['config']->set('embassy.path', __DIR__ . '/../fixtures/negotiate');
+        $app['config']->set('embassy.secret', 'test-secret');
+        $app['config']->set('embassy.base_url', 'https://example.test');
         $app['config']->set('cache.default', 'array');
         $app['config']->set('session.driver', 'array');
         $app['config']->set('view.paths', [__DIR__ . '/../fixtures/views']);
@@ -49,7 +49,7 @@ class NegotiateIntegrationTest extends TestCase
 
         Route::middleware('web')->group(function () {
             Route::get('/customers/{customer}', function (string $customer) {
-                return Negotiate::page('customers.show', [
+                return Embassy::page('customers.show', [
                     'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                     'invoices' => [
                         ['number' => 1042, 'amount' => 1500, 'status' => 'unpaid'],
@@ -66,7 +66,7 @@ class NegotiateIntegrationTest extends TestCase
                 return redirect('/customers/' . $customer)
                     ->with('success', 'Payment recorded.');
             })->name('payments.store')
-                ->middleware('negotiate.token:customers.show,payment');
+                ->middleware('embassy.token:customers.show,payment');
         });
     }
 
@@ -78,9 +78,9 @@ class NegotiateIntegrationTest extends TestCase
         $response->assertOk();
         $page = $response->json();
         $this->assertSame('Customers/Show', $page['component']);
-        $this->assertSame('Customer: Ahmed', $page['props']['negotiate']['strings']['title']);
+        $this->assertSame('Customer: Ahmed', $page['props']['embassy']['strings']['title']);
         $this->assertSame('Ahmed', $page['props']['customer']['name']); // raw data alongside
-        $this->assertArrayHasKey('payment', $page['props']['negotiate']['forms']);
+        $this->assertArrayHasKey('payment', $page['props']['embassy']['forms']);
         $this->assertStringNotContainsString('_negotiate_token', $response->getContent());
     }
 
@@ -224,12 +224,12 @@ class NegotiateIntegrationTest extends TestCase
     public function test_config_is_publishable_and_aliases_registered(): void
     {
         $paths = \Illuminate\Support\ServiceProvider::pathsToPublish(
-            NegotiateServiceProvider::class, 'negotiate-config');
+            EmbassyServiceProvider::class, 'embassy-config');
         $this->assertNotEmpty($paths);
         $router = $this->app->make('router');
-        $this->assertArrayHasKey('negotiate.token', $router->getMiddleware());
-        $this->assertArrayHasKey('negotiate.format', $router->getMiddleware());
-        $this->assertSame('Customers/Show', Negotiate::componentFor('customers.show'));
+        $this->assertArrayHasKey('embassy.token', $router->getMiddleware());
+        $this->assertArrayHasKey('embassy.format', $router->getMiddleware());
+        $this->assertSame('Customers/Show', Embassy::componentFor('customers.show'));
     }
 
     public function test_production_claim_store_rejects_file_driver(): void

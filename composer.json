@@ -16,11 +16,10 @@
     "extra": {
         "laravel": {
             "aliases": {
-                "Negotiate": "Rupirate\\Negotiate\\Facades\\Negotiate",
-                "Embassy": "Rupirate\\Negotiate\\Facades\\Negotiate"
+                "Embassy": "Rupirate\\Negotiate\\Facades\\Embassy"
             },
             "providers": [
-                "Rupirate\\Negotiate\\NegotiateServiceProvider"
+                "Rupirate\\Negotiate\\EmbassyServiceProvider"
             ]
         }
     },

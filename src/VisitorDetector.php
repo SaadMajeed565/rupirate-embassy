@@ -24,7 +24,8 @@ class VisitorDetector
     public function format(Request $request): string
     {
         // Set by NegotiateFormatMiddleware when the URL ended in .md.
-        if ($request->attributes->get('negotiate_format') === 'agent_markdown') {
+        if ($request->attributes->get('embassy_format') === 'agent_markdown'
+            || $request->attributes->get('negotiate_format') === 'agent_markdown') {
             return 'agent_markdown';
         }
 

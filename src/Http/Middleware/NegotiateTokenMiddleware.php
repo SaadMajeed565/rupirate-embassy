@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  *   Route::post('/customers/{customer}/payments', ...)
  *       ->name('payments.store')
- *       ->middleware(['auth', 'throttle:60,1', 'negotiate.token:customers.show,payment']);
+ *       ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment']);
  *
  * The optional parameters name the NYML page + form owner so a 422 can
  * re-render the form with a fresh token. Without them, validation still
@@ -92,7 +92,7 @@ class NegotiateTokenMiddleware
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'reused',
                 'accept' => $accept,
-                'check_url' => config('negotiate.check_url'),
+                'check_url' => config('embassy.check_url'),
             ]));
         }
 
@@ -118,7 +118,7 @@ class NegotiateTokenMiddleware
                 'fresh_token' => $resolvedForm
                     ? $this->negotiate->freshToken($payload, $resolvedForm, $request)
                     : null,
-                'base_url' => config('negotiate.base_url') ?: $request->getSchemeAndHttpHost(),
+                'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
             ]));
         }
 
@@ -143,7 +143,7 @@ class NegotiateTokenMiddleware
                     'fresh_token' => $resolvedForm
                         ? $this->negotiate->freshToken($payload, $resolvedForm, $request)
                         : null,
-                    'base_url' => config('negotiate.base_url') ?: $request->getSchemeAndHttpHost(),
+                    'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
                 ]));
             }
         }

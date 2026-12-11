@@ -9,15 +9,15 @@ use Illuminate\Support\ServiceProvider;
 use Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware;
 use Rupirate\Negotiate\Http\Middleware\NegotiateTokenMiddleware;
 
-class NegotiateServiceProvider extends ServiceProvider
+class EmbassyServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__ . '/../config/negotiate.php', 'negotiate');
+        $this->mergeConfigFrom(__DIR__ . '/../config/embassy.php', 'embassy');
 
         $this->app->singleton(VisitorDetector::class, function ($app) {
             return new VisitorDetector(
-                $app->make('config')->get('negotiate.ai_user_agents', [])
+                $app->make('config')->get('embassy.ai_user_agents', [])
             );
         });
 
@@ -29,27 +29,27 @@ class NegotiateServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->alias(NegotiateManager::class, 'negotiate');
+        $this->app->alias(NegotiateManager::class, 'embassy');
     }
 
     public function boot(Router $router): void
     {
         if ($this->app->runningInConsole()) {
             $this->publishes([
-                __DIR__ . '/../config/negotiate.php' => config_path('negotiate.php'),
-            ], 'negotiate-config');
+                __DIR__ . '/../config/embassy.php' => config_path('embassy.php'),
+            ], 'embassy-config');
         }
 
         // Middleware aliases (opt-in per route / group):
-        //   'negotiate.format' — global: strip .md before routing.
+        //   'embassy.format' — global: strip .md before routing.
         //     Register in bootstrap/app.php:
         //       ->withMiddleware(fn (Middleware $m) =>
         //           $m->prepend(\Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware::class))
-        //   'negotiate.token' — on agent form submit routes, AFTER auth
+        //   'embassy.token' — on agent form submit routes, AFTER auth
         //     and throttle middleware so 401/429 do not burn the token:
-        //       ->middleware(['auth', 'throttle:60,1', 'negotiate.token:customers.show,payment'])
-        $router->aliasMiddleware('negotiate.format', NegotiateFormatMiddleware::class);
-        $router->aliasMiddleware('negotiate.token', NegotiateTokenMiddleware::class);
+        //       ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment'])
+        $router->aliasMiddleware('embassy.format', NegotiateFormatMiddleware::class);
+        $router->aliasMiddleware('embassy.token', NegotiateTokenMiddleware::class);
 
         $this->registerCsrfExemption();
         $this->validateProductionConfig();
@@ -67,13 +67,13 @@ class NegotiateServiceProvider extends ServiceProvider
     }
 
     /**
-     * A request carrying _negotiate_token to a route protected by the
-     * negotiate.token middleware is exempt from session CSRF: the signed
+     * A request carrying _negotiate_token to a route protected by
+     * embassy.token middleware is exempt from session CSRF: the signed
      * one-time token bound to sub (user/session) is the CSRF defence, and
      * NegotiateTokenMiddleware rejects invalid/reused tokens with the
      * generic 403/409 before the controller runs.
      *
-     * The route-middleware check matters: without negotiate.token on the
+     * The route-middleware check matters: without embassy.token on the
      * route there is NO exemption, so forgetting the middleware fails
      * closed (419) instead of opening a CSRF hole. Human forms keep
      * normal session CSRF.
@@ -94,7 +94,7 @@ class NegotiateServiceProvider extends ServiceProvider
             }
             foreach ($route->gatherMiddleware() as $middleware) {
                 if (is_string($middleware)
-                    && (str_starts_with($middleware, 'negotiate.token')
+                    && (str_starts_with($middleware, 'embassy.token')
                         || str_starts_with($middleware, NegotiateTokenMiddleware::class))) {
                     return true;
                 }
