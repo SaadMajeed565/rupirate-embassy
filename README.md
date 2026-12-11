@@ -6,6 +6,8 @@ Serve Laravel pages to humans and AI agents from one source: Inertia for browser
 semantic HTML/markdown with signed one-time form actions so agents can interact,
 not just read.
 
+Embassy is the package; `Negotiate::page()` is the action — it negotiates the right representation for each visitor (human UI, agent HTML, or markdown).
+
 One definition file serves both the human page and AI agents, from the same
 controller data. Humans get the full Inertia/Vue page; AI agents get a plain
 Web 1.0-style page (semantic HTML, or markdown) with **working forms** —
