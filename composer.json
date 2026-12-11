@@ -16,7 +16,8 @@
     "extra": {
         "laravel": {
             "aliases": {
-                "Negotiate": "Rupirate\\Negotiate\\Facades\\Negotiate"
+                "Negotiate": "Rupirate\\Negotiate\\Facades\\Negotiate",
+                "Embassy": "Rupirate\\Negotiate\\Facades\\Negotiate"
             },
             "providers": [
                 "Rupirate\\Negotiate\\NegotiateServiceProvider"
@@ -28,12 +29,14 @@
         "inertia",
         "ai-agents",
         "content-negotiation",
+        "embassy",
         "nyml",
-        "markdown"
+        "markdown",
+        "agent-actions"
     ],
     "license": "MIT",
     "minimum-stability": "stable",
-    "name": "rupirate/negotiate",
+    "name": "rupirate/embassy",
     "prefer-stable": true,
     "require": {
         "illuminate/cache": "^11.0|^12.0|^13.0",

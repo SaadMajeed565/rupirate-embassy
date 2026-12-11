@@ -1,4 +1,6 @@
-# rupirate-negotiate
+# Embassy
+
+> Package: `rupirate/embassy`
 
 Serve Laravel pages to humans and AI agents from one source: Inertia for browsers,
 semantic HTML/markdown with signed one-time form actions so agents can interact,
@@ -94,7 +96,7 @@ pointing at your checkout of `rupirate-negotiate`:
         }
     ],
     "require": {
-        "rupirate/negotiate": "^0.3"
+        "rupirate/embassy": "^0.3"
     }
 }
 ```
@@ -104,7 +106,7 @@ package checkout are live in your app — ideal while developing both.
 Use `"symlink": false` to copy instead. Then:
 
 ```bash
-composer update rupirate/negotiate
+composer update rupirate/embassy
 php artisan vendor:publish --tag=negotiate-config   # optional; defaults work
 ```
 
