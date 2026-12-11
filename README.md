@@ -1,0 +1,249 @@
+# rupirate-negotiate
+
+Serve Laravel pages to humans and AI agents from one source: Inertia for browsers,
+semantic HTML/markdown with signed one-time form actions so agents can interact,
+not just read.
+
+One definition file serves both the human page and AI agents, from the same
+controller data. Humans get the full Inertia/Vue page; AI agents get a plain
+Web 1.0-style page (semantic HTML, or markdown) with **working forms** —
+signed, one-time action tokens instead of session CSRF, so cookieless agents
+can actually submit.
+
+```php
+// app/Http/Controllers/CustomerController.php
+public function show(Customer $customer)
+{
+    $this->authorize('view', $customer);
+
+    return Negotiate::page('customers.show', [
+        'customer' => $customer->only('id', 'name', 'balance'),
+        'invoices' => $invoices,
+    ]);
+}
+```
+
+```nyml
+# resources/negotiate/customers.nyml  (one file per area — that's the whole per-page cost)
+show:
+  title: # Customer: :customer.name
+  balance: Balance due: Rs :customer.balance|number
+  human_only:
+    help: Click a row to see the invoice. Read the [refund policy](/refunds) before recording a payment.
+  agent_only:
+    help: To record a payment, use the action below. Read the [refund policy](/refunds) before recording a payment.
+  invoices:
+    heading: ## Invoices
+    each: - #:number — Rs :amount|number (:status)
+    empty: - No invoices yet.
+  payment:
+    heading: ## Record payment
+    form:
+      agent: true
+      route: payments.store
+      params:
+        customer: :customer.id
+      method: POST
+      ttl: 300
+      fields:
+        amount:
+          label: Amount
+          type: number
+          required: true
+        method:
+          label: Method
+          type: select
+          options:
+            cash: Cash
+            bank: Bank
+      submit: Record payment
+```
+
+No bot logic in controllers. The same URL negotiates:
+
+| Visitor | Response |
+|---|---|
+| Browser | Inertia `Customers/Show`, props = `negotiate` (resolved strings/lists/forms) + your raw data |
+| AI user-agent (GPTBot, ClaudeBot, …) | Plain agent HTML, real `<form>` with hidden `_negotiate_token` |
+| `Accept: text/markdown`, or `/customers/42.md` | Agent markdown with a described `[Action]` block |
+
+> Visitor detection chooses the output format only. It must never change what data a visitor is allowed to see or what actions they are allowed to take. A request claiming to be a known AI bot gets the same authorization as any other request from the same session.
+
+## Requirements
+
+- PHP 8.2+
+- Laravel 11, 12, or 13
+- Inertia (`inertiajs/inertia-laravel` ^1.0|^2.0) for the human side
+- A shared cache store with atomic add semantics in production
+  (redis / memcached / database) for one-time token claims.
+  file/array drivers are a production config error (fails fast in production).
+
+## Install (local, until Packagist)
+
+The package is not on Packagist yet. Use a Composer **path repository**
+pointing at your checkout of `rupirate-negotiate`:
+
+```jsonc
+// your app's composer.json
+{
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../rupirate-negotiate",
+            "options": { "symlink": true }
+        }
+    ],
+    "require": {
+        "rupirate/negotiate": "^0.3"
+    }
+}
+```
+
+With `"symlink": true` (the default for path repositories) edits in the
+package checkout are live in your app — ideal while developing both.
+Use `"symlink": false` to copy instead. Then:
+
+```bash
+composer update rupirate/negotiate
+php artisan vendor:publish --tag=negotiate-config   # optional; defaults work
+```
+
+The service provider and `Negotiate` facade alias are auto-discovered.
+
+## Wire up middleware
+
+Two pieces, both opt-in and explicit:
+
+**1. `.md` suffix stripping** — global, before routing, in `bootstrap/app.php`:
+
+```php
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->prepend(
+        \Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware::class
+    );
+})
+```
+
+**2. Token enforcement on agent form submit routes** — after `auth` and
+`throttle` so 401/429 failures don't burn the one-time token. The parameters
+name the NYML page + form owner so validation failures can re-render the
+form with a fresh token:
+
+```php
+Route::post('/customers/{customer}/payments', [CustomerController::class, 'storePayment'])
+    ->name('payments.store')
+    ->middleware(['auth', 'throttle:60,1', 'negotiate.token:customers.show,payment']);
+```
+
+Your controller stays normal Laravel: validate, save, redirect with a flash
+message. For agent submits the middleware converts outcomes — never a
+redirect:
+
+| Case | Agent response |
+|---|---|
+| Success (controller redirect) | `200` + `Location` header + next-page link, flash message as body |
+| Validation failed | `422`, errors + previous input (passwords/tokens/cards never echoed) + form with a **fresh** token; the old token stays claimed |
+| Token invalid / expired / wrong user or session | generic `403` (no oracle for which check failed) |
+| Token already used | `409` + check-result link when `NEGOTIATE_CHECK_URL` is set |
+
+Session CSRF: a request carrying `_negotiate_token` to a route protected by
+`negotiate.token` is exempt from session CSRF — the signed token bound to
+the user/session is the CSRF defence, and invalid tokens are rejected before
+your controller runs. Without `negotiate.token` on the route there is no
+exemption (fails closed). Human forms keep normal session CSRF; no agent
+token ever appears in human props.
+
+## Vue side
+
+`Negotiate::page('customers.show', …)` renders Inertia component
+`Customers/Show` by convention (override per call with `component:` or in
+config). Props: your raw data, plus `negotiate` = `{ strings, lists, forms }`
+resolved server-side from the `.nyml` file. Strings are plain text, or link
+segments `[{text}, {text, href}]` when the template contains a link — handle
+both, render with `{{ }}`, **never `v-html`**. See
+[examples/vue/Customers/Show.vue](examples/vue/Customers/Show.vue) and
+[examples/](examples/) for a copyable controller + routes + Vue page.
+
+## Configuration
+
+`config/negotiate.php` (publish with `--tag=negotiate-config`):
+
+| Env | Default | Meaning |
+|---|---|---|
+| `NEGOTIATE_PATH` | `resource_path('negotiate')` | Where `.nyml` files live |
+| `NEGOTIATE_SECRET` | derived from `APP_KEY` | Token signing secret |
+| `NEGOTIATE_STRICT` | strict except production | Missing data throws vs renders empty + logs |
+| `NEGOTIATE_MARK_UNTRUSTED` | `true` | Untrusted-data notice on agent outputs |
+| `NEGOTIATE_TOKEN_TTL` | `900` | Default token lifetime, seconds (per-form `ttl:` wins) |
+| `NEGOTIATE_CLAIM_STORE` | default cache store | Shared atomic store for one-time claims |
+| `NEGOTIATE_BASE_URL` | `APP_URL` / request host | Absolute URLs in markdown action blocks |
+| `NEGOTIATE_CHECK_URL` | — | Check-result URL sent on `409` |
+
+Also in config: `components` (page → Vue component overrides) and
+`ai_user_agents` (the detection list).
+
+## Security rules
+
+- **Detection is format, not access.** Authorize in the controller and pass
+  only data the current user may see, whatever block displays it.
+  `human_only:`/`agent_only:` control presentation, not access — never put
+  secrets in `human_only:`.
+- **Agent forms are default-deny:** a form reaches agents only with
+  `agent: true`, and always goes through the route's normal auth,
+  validation, and throttling. The token does not authenticate anyone —
+  cookieless agents on authenticated routes still need real auth
+  (e.g. bearer tokens).
+- **Tokens are one-time and bound** to route + params + method + subject
+  (`user:<id>`, `session:<hash>` for cookie-keeping guests, `null` only when
+  truly stateless) + expiry. Replay gets `409`. A one-time token stops
+  replay of one form, not a second payment from a freshly loaded form —
+  your app must check for duplicates.
+- **Data is untrusted:** values are escaped so they cannot spoof headings,
+  links, or forms, link hrefs go through a scheme allowlist, and agent
+  outputs carry an untrusted-data notice. This reduces prompt-injection
+  risk; it does not remove it. Authorization is the real guard.
+- Agent pages and submit responses send `Cache-Control: private, no-store`
+  and correct `Vary` headers — never shared-cache token/private pages.
+
+## NYML in 30 seconds
+
+- 2-space indentation, first `:` splits key from raw markdown value, no quotes.
+- Placeholders are Laravel-lang style: `:customer.name`, `:amount|number`,
+  `:created|date(d M Y)`, `::status` for a literal. Formatters are a fixed
+  set: `number`, `money`, `date`, `upper`, `title`, `raw`.
+- `each:` lists (block name = data key, optional `heading:`/`empty:`),
+  `form:` blocks (route **name** only, never a literal path),
+  `human_only:`/`agent_only:` audience blocks. No `when:` — the controller
+  decides which data exists.
+- Full spec: NYML v0.3 (`SPEC-v0.3.md` in the negotiate-nyml workspace).
+  This package passes the shared golden files byte for byte.
+
+## Tests
+
+```bash
+composer install
+vendor/bin/phpunit            # Core (golden byte-for-byte) + Feature (Testbench)
+vendor/bin/phpunit --testsuite=Core
+vendor/bin/phpunit --testsuite=Feature
+```
+
+## Production checklist
+
+- Use a shared atomic cache store for claims (`redis` / `memcached` / `database`); `file`/`array` are rejected in production.
+- Keep `APP_KEY` / `NEGOTIATE_SECRET` stable and secret; rotating them invalidates outstanding agent tokens.
+- Apply `negotiate.token:page,form` after `auth` and `throttle` on every agent-submitted write route.
+- Authorize in the controller and pass only data the current user may see; agent format never grants access.
+- Enforce application-level idempotency for real side effects (payments/orders). One-time tokens prevent replay of the same token, not a second intentional submit from a fresh form.
+- Keep `negotiate.token` route params (`page,form`) in place so 422 responses can re-render a fresh form; keep form labels static.
+
+## Known gaps (v0.3.x)
+
+- Not on Packagist yet — path-repository install only.
+- `llms.txt` / robots generation not included yet.
+- 409 check-result URL is global config, not per-route yet.
+- Editor grammar for `.nyml` exists in the spec workspace, not yet published as a VS Code extension.
+- Rust crate (Rupirate) comes later, against the same golden files.
+
+## License
+
+MIT

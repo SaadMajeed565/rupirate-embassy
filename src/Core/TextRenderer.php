@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rupirate\Negotiate\Core;
+
+/**
+ * Placeholder rendering (reference render_text).
+ *
+ * Placeholder: ':' + name, name = [a-z_][a-z0-9_]* ('.' [a-z0-9_]+)*,
+ * optional formatter chain ('|' name ('(' args ')')?)+, args contain no
+ * ':'. A placeholder must be preceded by start, whitespace, or one of
+ * ([{#"'>=/ — so "Balance due:", "12:30", "https://…" and ":D" never
+ * match, while "(:status)", "#:number", "?status=:status" and
+ * "/customers/:id" do. Backtick is deliberately NOT in the set, so a code
+ * span such as `:status` stays literal. "::status" escapes to ":status".
+ * Trailing punctuation is never swallowed.
+ *
+ * Inside a markdown table row (line starts with |) an unescaped | is a
+ * column separator and ends the placeholder; write the formatter pipe
+ * escaped: "| :amount\|number |" renders "| 1,500 |".
+ */
+class TextRenderer
+{
+    private const PRE = '(?P<pre>^|[\s(\[{#"\'>=/])';
+    private const NAME = '(?P<name>[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*)';
+    private const FMT = '[a-z_]+(?:\([^():]*\))?';
+
+    /** Placeholder pattern for a normal line. */
+    public static function pattern(): string
+    {
+        return '~(*UCP)(?P<escape>::(?=[a-z_]))|'
+            . self::PRE . ':' . self::NAME
+            . '(?P<formatters>(?:\|' . self::FMT . ')*)~u';
+    }
+
+    /** Placeholder pattern inside a markdown table row. */
+    public static function tablePattern(): string
+    {
+        return '~(*UCP)(?P<escape>::(?=[a-z_]))|'
+            . self::PRE . ':' . self::NAME
+            . '(?P<formatters>(?:\\\\\||\|(?=[a-z_]+\())' . self::FMT . ')*~u';
+    }
+
+    /**
+     * Render placeholders in $text against $data (and an optional each:
+     * $item scope, whose fields shadow page data).
+     *
+     * Options: item (array|object|null), strict (bool, default true —
+     * missing data throws with filename/line; production renders empty and
+     * never leaks the raw placeholder), line (?int source line of the
+     * first text line), filename (?string), escape_values (bool, default
+     * true).
+     *
+     * @param array<string, mixed> $data
+     * @param array{item?: mixed, strict?: bool, line?: ?int, filename?: ?string, escape_values?: bool, escapeValues?: bool} $options
+     */
+    public static function render(string $text, array $data, array $options = []): string
+    {
+        $item = $options['item'] ?? null;
+        $strict = $options['strict'] ?? true;
+        $line = $options['line'] ?? null;
+        $filename = $options['filename'] ?? null;
+        $escapeValues = $options['escape_values'] ?? $options['escapeValues'] ?? true;
+
+        $scopes = [];
+        if ($item !== null) {
+            $scopes[] = $item;
+        }
+        $scopes[] = $data;
+
+        $outLines = [];
+        foreach (explode("\n", $text) as $offset => $textLine) {
+            $curLine = $line !== null ? $line + $offset : null;
+            $pattern = str_starts_with(ltrim($textLine), '|')
+                ? self::tablePattern()
+                : self::pattern();
+
+            $rendered = preg_replace_callback(
+                $pattern,
+                static function (array $m) use ($scopes, $data, $item, $strict, $curLine, $filename, $escapeValues): string {
+                    if (($m['escape'] ?? null) !== null && $m['escape'] !== '') {
+                        return ':';
+                    }
+                    $pre = $m['pre'] ?? '';
+                    $path = $m['name'];
+                    $formatters = Formatters::parseChain($m['formatters'] ?? '', $path, $curLine, $filename);
+                    $value = self::resolve($path, $scopes, $curLine, $strict, $filename);
+
+                    $first = explode('.', $path)[0];
+                    if ($value === null && ! $strict
+                        && ! Compat::scopeHas($data, $first)
+                        && ! ($item !== null && Compat::scopeHas($item, $first))) {
+                        return $pre; // production: render empty, never leak ':status'
+                    }
+
+                    $raw = false;
+                    foreach ($formatters as [$name]) {
+                        if ($name === 'raw') {
+                            $raw = true;
+                            break;
+                        }
+                    }
+
+                    $out = null;
+                    foreach ($formatters as [$name, $args]) {
+                        if ($name === 'raw') {
+                            continue;
+                        }
+                        $out = Formatters::apply($name, $args, $value, $path, $curLine, $filename);
+                        $value = $out;
+                    }
+                    $out ??= Compat::stringify($value, $path, $curLine, $filename);
+                    if ($escapeValues && ! $raw) {
+                        $out = Escaper::escapeValue($out);
+                    }
+
+                    return $pre . $out;
+                },
+                $textLine,
+                -1,
+                $count,
+                PREG_UNMATCHED_AS_NULL,
+            );
+
+            if ($rendered === null) {
+                throw new NymlError('could not render text (invalid UTF-8?)', $curLine, $filename);
+            }
+            $outLines[] = $rendered;
+        }
+
+        return implode("\n", $outLines);
+    }
+
+    /** Alias matching the reference function name. */
+    public static function renderText(string $text, array $data, array $options = []): string
+    {
+        return self::render($text, $data, $options);
+    }
+
+    /**
+     * Resolve a dotted path through the scopes (item first, then page
+     * data). If the first segment exists in a scope but a later segment
+     * does not, resolution stops there (no fall-through to the next
+     * scope), exactly as in the reference.
+     *
+     * @param list<mixed> $scopes
+     */
+    public static function resolve(string $path, array $scopes, ?int $line, bool $strict, ?string $filename): mixed
+    {
+        $parts = explode('.', $path);
+        foreach ($scopes as $scope) {
+            if (Compat::scopeHas($scope, $parts[0])) {
+                $value = Compat::scopeGet($scope, $parts[0]);
+                $missing = false;
+                foreach (array_slice($parts, 1) as $part) {
+                    if (Compat::scopeHas($value, $part)) {
+                        $value = Compat::scopeGet($value, $part);
+                    } else {
+                        $missing = true;
+                        break;
+                    }
+                }
+                if (! $missing) {
+                    return $value;
+                }
+                break;
+            }
+        }
+        if ($strict) {
+            throw new NymlError("placeholder :{$path} not provided", $line, $filename);
+        }
+
+        return null;
+    }
+}

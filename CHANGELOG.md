@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.3.1 (unreleased)
+
+### Fixed
+- Laravel 13 compatibility: CSRF exemption no longer registers Closure entries into `ExcludesPaths` (Laravel 13 trims string entries), preventing `trim(): Argument #1 ($string) must be of type string, Closure given` on POST requests.
+- Production config now fails fast when `negotiate.claim_store` resolves to a non-atomic `file`/`array` driver.
+
+### Changed
+- Declared Laravel 13 / Illuminate 13 support in package constraints.
+- Added CI workflow and package regression tests for browser CSRF + agent token submits.
+
+## 0.3.0 — 2026-12-11
+
+First usable release, implementing NYML spec v0.3.
+
+- NYML parser (2-space indentation, audience blocks, filename+line errors),
+  placeholder engine with fixed formatters (`number`, `money`, `date`,
+  `upper`, `title`, `raw`), escaping and untrusted-data marking.
+- Agent outputs: plain HTML with real forms, and markdown with described
+  `[Action]` blocks — golden-file byte-for-byte against the NYML reference.
+- Human side: server-resolved Inertia props (plain text / link segments)
+  under the `negotiate` prop, raw controller data alongside.
+- Signed one-time action tokens (payload v3, `sub` user/session/stateless
+  binding, per-form `ttl:`, atomic claim via Laravel cache).
+- Submit responses: never redirect — 200 + Location, 422 + fresh token
+  (claim kept), generic 403, 409 + check-result link.
+- Visitor detection: AI user-agents, `Accept: text/markdown`, `.md` suffix
+  stripped before routing. Detection chooses format only, never access.
+- Auto-discovery service provider + `Negotiate` facade alias, publishable
+  config (`--tag=negotiate-config`), `negotiate.format` /
+  `negotiate.token` middleware aliases.

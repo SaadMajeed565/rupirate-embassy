@@ -1,0 +1,56 @@
+{
+    "autoload": {
+        "psr-4": {
+            "Rupirate\\Negotiate\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Rupirate\\Negotiate\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "description": "Serve Laravel pages to humans and AI agents from one source: Inertia for browsers, semantic HTML/markdown with signed one-time form actions so agents can interact, not just read.",
+    "extra": {
+        "laravel": {
+            "aliases": {
+                "Negotiate": "Rupirate\\Negotiate\\Facades\\Negotiate"
+            },
+            "providers": [
+                "Rupirate\\Negotiate\\NegotiateServiceProvider"
+            ]
+        }
+    },
+    "keywords": [
+        "laravel",
+        "inertia",
+        "ai-agents",
+        "content-negotiation",
+        "nyml",
+        "markdown"
+    ],
+    "license": "MIT",
+    "minimum-stability": "stable",
+    "name": "rupirate/negotiate",
+    "prefer-stable": true,
+    "require": {
+        "illuminate/cache": "^11.0|^12.0|^13.0",
+        "illuminate/http": "^11.0|^12.0|^13.0",
+        "illuminate/routing": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "inertiajs/inertia-laravel": "^1.0|^2.0",
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "phpunit/phpunit": "^11.0"
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test-core": "phpunit --testsuite=Core",
+        "test-feature": "phpunit --testsuite=Feature"
+    },
+    "type": "library"
+}

@@ -1,0 +1,272 @@
+<?php
+
+namespace Rupirate\Negotiate\Tests\Feature;
+
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Orchestra\Testbench\TestCase;
+use Rupirate\Negotiate\Core\ActionToken;
+use Rupirate\Negotiate\Facades\Negotiate;
+use Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware;
+use Rupirate\Negotiate\NegotiateServiceProvider;
+
+class NegotiateIntegrationTest extends TestCase
+{
+    protected function getPackageProviders($app): array
+    {
+        return [\Inertia\ServiceProvider::class, NegotiateServiceProvider::class];
+    }
+
+    protected function getPackageAliases($app): array
+    {
+        return ['Negotiate' => Negotiate::class];
+    }
+
+    protected function defineEnvironment($app): void
+    {
+        $app['config']->set('app.key', 'base64:' . base64_encode(random_bytes(32)));
+        $app['config']->set('negotiate.path', __DIR__ . '/../fixtures/negotiate');
+        $app['config']->set('negotiate.secret', 'test-secret');
+        $app['config']->set('negotiate.base_url', 'https://example.test');
+        $app['config']->set('cache.default', 'array');
+        $app['config']->set('session.driver', 'array');
+        $app['config']->set('view.paths', [__DIR__ . '/../fixtures/views']);
+        Inertia::setRootView('app');
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // .md stripping must run before routing, as in a real app
+        // (global prepend in bootstrap/app.php).
+        $this->app->make(Kernel::class)->prependMiddleware(NegotiateFormatMiddleware::class);
+    }
+
+    protected function defineRoutes($router): void
+    {
+
+        Route::middleware('web')->group(function () {
+            Route::get('/customers/{customer}', function (string $customer) {
+                return Negotiate::page('customers.show', [
+                    'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
+                    'invoices' => [
+                        ['number' => 1042, 'amount' => 1500, 'status' => 'unpaid'],
+                    ],
+                ]);
+            })->name('customers.show');
+
+            Route::post('/customers/{customer}/payments', function (Request $request, string $customer) {
+                $request->validate([
+                    'amount' => ['required', 'numeric'],
+                    'method' => ['required', 'in:cash,bank'],
+                ]);
+
+                return redirect('/customers/' . $customer)
+                    ->with('success', 'Payment recorded.');
+            })->name('payments.store')
+                ->middleware('negotiate.token:customers.show,payment');
+        });
+    }
+
+    public function test_human_gets_inertia_props(): void
+    {
+        $response = $this->withHeaders(['X-Inertia' => 'true', 'X-Inertia-Version' => ''])
+            ->get('/customers/42');
+
+        $response->assertOk();
+        $page = $response->json();
+        $this->assertSame('Customers/Show', $page['component']);
+        $this->assertSame('Customer: Ahmed', $page['props']['negotiate']['strings']['title']);
+        $this->assertSame('Ahmed', $page['props']['customer']['name']); // raw data alongside
+        $this->assertArrayHasKey('payment', $page['props']['negotiate']['forms']);
+        $this->assertStringNotContainsString('_negotiate_token', $response->getContent());
+    }
+
+    public function test_ai_user_agent_gets_agent_html_with_token_form(): void
+    {
+        $response = $this->withHeaders(['User-Agent' => 'GPTBot/1.0'])->get('/customers/42');
+
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $cacheControl = $response->headers->get('Cache-Control');
+        $this->assertStringContainsString('private', $cacheControl);
+        $this->assertStringContainsString('no-store', $cacheControl);
+        $response->assertSee('To record a payment, use the action below', false);
+        $response->assertDontSee('Click a row', false);
+        $response->assertSee('name="_negotiate_token"', false);
+        $response->assertSee('<form method="POST" action="/customers/42/payments">', false);
+    }
+
+    public function test_accept_markdown_gets_agent_markdown(): void
+    {
+        $response = $this->withHeaders(['Accept' => 'text/markdown'])->get('/customers/42');
+
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
+        $response->assertSee('[Action]', false);
+        $response->assertSee('URL: https://example.test/customers/42/payments', false);
+        $response->assertSee('Token field: _negotiate_token', false);
+    }
+
+    public function test_md_suffix_reaches_same_controller_as_markdown(): void
+    {
+        $response = $this->get('/customers/42.md');
+
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
+        $response->assertSee('# Customer: Ahmed', false);
+    }
+
+    /** @return array{0:string,1:string,2:string} token + session cookie (cookie-keeping guest agent) */
+    private function agentToken(): array
+    {
+        $response = $this->withHeaders(['User-Agent' => 'ClaudeBot'])->get('/customers/42');
+        preg_match('/name="_negotiate_token" value="([^"]+)"/', $response->getContent(), $m);
+        $this->assertNotEmpty($m[1] ?? null, 'agent page should carry a token');
+        foreach ($response->headers->getCookies() as $cookie) {
+            if (str_contains($cookie->getName(), 'session')) {
+                return [$m[1], $cookie->getName(), $cookie->getValue()];
+            }
+        }
+        $this->fail('agent page should set a session cookie');
+    }
+
+    private function postAsAgent(string $uri, array $data, array $sessionCookie)
+    {
+        return $this->withHeaders(['Accept' => 'text/markdown'])
+            ->withUnencryptedCookie($sessionCookie[0], $sessionCookie[1])
+            ->post($uri, $data);
+    }
+
+    public function test_agent_submit_success_converts_redirect_to_200_location(): void
+    {
+        [$token, $cookieName, $cookieValue] = $this->agentToken();
+
+        $response = $this->postAsAgent('/customers/42/payments', [
+                '_negotiate_token' => $token,
+                'amount' => '1500',
+                'method' => 'cash',
+            ], [$cookieName, $cookieValue]);
+
+        $response->assertStatus(200);
+        $response->assertHeader('Location', 'http://localhost/customers/42');
+        $response->assertSee('Payment recorded.', false);
+        $response->assertSee('Next: [Continue]', false);
+    }
+
+    public function test_agent_submit_validation_422_fresh_token_old_token_replay_409(): void
+    {
+        [$token, $cookieName, $cookieValue] = $this->agentToken();
+
+        $response = $this->postAsAgent('/customers/42/payments', [
+                '_negotiate_token' => $token,
+                'amount' => 'abc',
+                'method' => 'cash',
+                'password' => 'secret123',
+            ], [$cookieName, $cookieValue]);
+
+        $response->assertStatus(422);
+        $response->assertSee('## Submission failed', false);
+        $response->assertSee('- amount: abc', false);
+        $response->assertDontSee('secret123', false);
+        preg_match('/^Token: (\S+)$/m', $response->getContent(), $m);
+        $fresh = $m[1] ?? null;
+        $this->assertNotEmpty($fresh);
+        $this->assertNotSame($token, $fresh);
+
+        // Old token is consumed even though validation failed.
+        $replay = $this->postAsAgent('/customers/42/payments', [
+                '_negotiate_token' => $token,
+                'amount' => '1500',
+                'method' => 'cash',
+            ], [$cookieName, $cookieValue]);
+        $replay->assertStatus(409);
+
+        // Fresh token works.
+        $retry = $this->postAsAgent('/customers/42/payments', [
+                '_negotiate_token' => $fresh,
+                'amount' => '1500',
+                'method' => 'cash',
+            ], [$cookieName, $cookieValue]);
+        $retry->assertStatus(200);
+    }
+
+    public function test_invalid_token_gets_generic_403(): void
+    {
+        $response = $this->withHeaders(['Accept' => 'text/markdown'])
+            ->post('/customers/42/payments', [
+                '_negotiate_token' => 'not-a-token',
+                'amount' => '1500',
+                'method' => 'cash',
+            ]);
+
+        $response->assertStatus(403);
+        $response->assertSee('This form link is invalid or has expired.', false);
+    }
+
+    public function test_token_for_another_customer_is_rejected(): void
+    {
+        // Stateless token bound to customer 99, presented to customer 42.
+        $token = ActionToken::issue('test-secret', 'payments.store', ['customer' => '99'], 'POST');
+
+        $response = $this->withHeaders(['Accept' => 'text/markdown'])
+            ->post('/customers/42/payments', [
+                '_negotiate_token' => $token,
+                'amount' => '1500',
+                'method' => 'cash',
+            ]);
+
+        $response->assertStatus(403);
+    }
+
+    public function test_config_is_publishable_and_aliases_registered(): void
+    {
+        $paths = \Illuminate\Support\ServiceProvider::pathsToPublish(
+            NegotiateServiceProvider::class, 'negotiate-config');
+        $this->assertNotEmpty($paths);
+        $router = $this->app->make('router');
+        $this->assertArrayHasKey('negotiate.token', $router->getMiddleware());
+        $this->assertArrayHasKey('negotiate.format', $router->getMiddleware());
+        $this->assertSame('Customers/Show', Negotiate::componentFor('customers.show'));
+    }
+
+    public function test_production_claim_store_rejects_file_driver(): void
+    {
+        $store = new \Rupirate\Negotiate\Claim\CacheClaimStore(
+            $this->app->make('cache')->store('array'), 'file', true);
+        $this->expectException(\Rupirate\Negotiate\Exceptions\NegotiateConfigException::class);
+        $store->claim('jti', time() + 60);
+    }
+
+    public function test_browser_post_with_session_csrf_still_works_on_token_protected_route(): void
+    {
+        $this->startSession();
+
+        $response = $this->withSession([])
+            ->post('/customers/42/payments', [
+                '_token' => csrf_token(),
+                'amount' => '1500',
+                'method' => 'cash',
+            ]);
+
+        $response->assertRedirect('http://localhost/customers/42');
+    }
+
+    public function test_agent_token_submit_does_not_require_session_csrf_token(): void
+    {
+        [$token, $cookieName, $cookieValue] = $this->agentToken();
+
+        $response = $this->withHeaders(['Accept' => 'text/markdown'])
+            ->withUnencryptedCookie($cookieName, $cookieValue)
+            ->post('/customers/42/payments', [
+                '_negotiate_token' => $token,
+                'amount' => '1500',
+                'method' => 'cash',
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertSee('Payment recorded.', false);
+    }
+}

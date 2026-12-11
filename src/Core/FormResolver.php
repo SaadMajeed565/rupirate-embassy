@@ -1,0 +1,215 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rupirate\Negotiate\Core;
+
+/**
+ * Validate and resolve a form: node (reference _resolve_form).
+ *
+ * route: is a route name only — literal paths are an error. The caller
+ * resolves the name to a URL via options['routes']: either a map
+ * name => URL template with {param} placeholders, or a callable
+ * resolver fn(string $route, array $params): ?string. Unknown route,
+ * missing param, and unknown extra param are clear errors (for the map
+ * form; a callable resolver is responsible for its own param checks and
+ * signals an unknown route by returning a falsy value).
+ *
+ * params: values are placeholders or literals, resolved from the same
+ * controller data and URL-escaped into the route template.
+ *
+ * ttl: (optional, seconds) sets this form's action-token lifetime.
+ * Default 900 (options['default_ttl'] overrides the default when the
+ * form has no ttl: of its own).
+ *
+ * Resolved shape:
+ *   route, params (string map), method, url, agent (bool), ttl (int),
+ *   fields (list of name/label/label_template/type/required[/options]),
+ *   submit, submit_template.
+ * label/submit are placeholder-resolved plain text; the *_template
+ * values keep the authored template for the human plain-text/segment
+ * payload.
+ */
+final class FormResolver
+{
+    private function __construct()
+    {
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param array{routes?: array<string, string>|callable|null, strict?: bool, filename?: ?string, default_ttl?: ?int} $options
+     * @return array<string, mixed>
+     */
+    public static function resolve(Node $formNode, array $data, array $options = []): array
+    {
+        $routes = $options['routes'] ?? null;
+        $strict = $options['strict'] ?? true;
+        $filename = $options['filename'] ?? null;
+
+        $form = $formNode->toPlain();
+        if (! is_array($form)) {
+            $form = [];
+        }
+        $routeNode = $formNode->get('route');
+        $route = $routeNode?->value ?? '';
+        $routeLine = $routeNode?->line;
+        if ($route === '' || str_starts_with($route, '/') || str_contains($route, '://')
+            || ! preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.\-]*$/', $route)) {
+            throw new NymlError(
+                'form route must be a route name (e.g. payments.store), got '
+                . Compat::pyRepr($route) . '; literal paths are not allowed',
+                $routeLine,
+                $filename,
+            );
+        }
+
+        $method = strtoupper(self::scalarString($form['method'] ?? 'POST'));
+
+        $params = [];
+        $paramsNode = $formNode->get('params');
+        if ($paramsNode !== null && $paramsNode->isBlock()) {
+            foreach ($paramsNode->children as $pname => $pnode) {
+                if ($pnode->isBlock()) {
+                    throw new NymlError(
+                        "form param '{$pname}' must be a placeholder or literal value",
+                        $pnode->line,
+                        $filename,
+                    );
+                }
+                // Param values are placeholders or literals; resolve unescaped.
+                $rendered = TextRenderer::render((string) $pnode->value, $data, [
+                    'strict' => $strict,
+                    'line' => $pnode->line,
+                    'filename' => $filename,
+                ]);
+                $params[$pname] = str_replace(
+                    ['\\|', '\\[', '\\]', '\\`', '\\\\'],
+                    ['|', '[', ']', '`', '\\'],
+                    Escaper::unescapeHtml($rendered),
+                );
+            }
+        }
+
+        if ($routes === null) {
+            throw new NymlError(
+                "no route resolver provided to resolve route '{$route}'",
+                $routeLine,
+                $filename,
+            );
+        }
+        if (is_callable($routes)) {
+            $url = $routes($route, $params);
+            if (! $url) {
+                throw new NymlError("unknown route '{$route}'", $routeLine, $filename);
+            }
+            $url = (string) $url;
+        } else {
+            $template = $routes[$route] ?? null;
+            if ($template === null) {
+                throw new NymlError("unknown route '{$route}'", $routeLine, $filename);
+            }
+            preg_match_all('/\{([a-zA-Z0-9_]+)\}/', (string) $template, $matches);
+            $needed = $matches[1];
+            foreach ($needed as $name) {
+                if (! array_key_exists($name, $params)) {
+                    throw new NymlError(
+                        "route '{$route}' needs param '{$name}'",
+                        $routeLine,
+                        $filename,
+                    );
+                }
+            }
+            $extra = array_values(array_diff(array_keys($params), $needed));
+            if ($extra !== []) {
+                sort($extra, SORT_STRING);
+                throw new NymlError(
+                    "route '{$route}' got unknown params " . Compat::pyRepr($extra),
+                    $routeLine,
+                    $filename,
+                );
+            }
+            $url = (string) $template;
+            foreach ($needed as $name) {
+                $url = str_replace('{' . $name . '}', Compat::quote((string) $params[$name]), $url);
+            }
+        }
+
+        $ttlRaw = $form['ttl'] ?? null;
+        if ($ttlRaw === null) {
+            $ttl = isset($options['default_ttl']) && $options['default_ttl'] !== null
+                ? (int) $options['default_ttl']
+                : Nyml::DEFAULT_TOKEN_TTL;
+        } else {
+            $ttlString = self::scalarString($ttlRaw);
+            if (! preg_match('/^\s*[+-]?\d+\s*$/', $ttlString)) {
+                throw new NymlError(
+                    'form ttl must be seconds (integer), got ' . Compat::pyRepr($ttlString),
+                    $routeLine,
+                    $filename,
+                );
+            }
+            $ttl = (int) trim($ttlString);
+            if ($ttl <= 0) {
+                throw new NymlError('form ttl must be positive seconds', $routeLine, $filename);
+            }
+        }
+
+        $plain = static fn (string $template): string => TextRenderer::render($template, $data, [
+            'strict' => $strict,
+            'filename' => $filename,
+            'escape_values' => false,
+        ]);
+
+        $fields = [];
+        $fieldsPlain = is_array($form['fields'] ?? null) ? $form['fields'] : [];
+        foreach ($fieldsPlain as $fname => $fnode) {
+            $fnode = is_array($fnode) ? $fnode : [];
+            $labelTemplate = self::scalarString($fnode['label'] ?? $fname);
+            $field = [
+                'name' => (string) $fname,
+                'label' => $plain($labelTemplate),
+                'label_template' => $labelTemplate,
+                'type' => self::scalarString($fnode['type'] ?? 'text'),
+                'required' => strtolower(self::scalarString($fnode['required'] ?? '')) === 'true',
+            ];
+            if (isset($fnode['options']) && is_array($fnode['options'])) {
+                $field['options'] = [];
+                foreach ($fnode['options'] as $value => $label) {
+                    $optionTemplate = self::scalarString($label);
+                    $field['options'][] = [
+                        'value' => (string) $value,
+                        'label' => $plain($optionTemplate),
+                        'label_template' => $optionTemplate,
+                    ];
+                }
+            }
+            $fields[] = $field;
+        }
+
+        $submitTemplate = self::scalarString($form['submit'] ?? 'Submit');
+
+        return [
+            'route' => $route,
+            'params' => $params,
+            'method' => $method,
+            'url' => $url,
+            'agent' => strtolower(self::scalarString($form['agent'] ?? '')) === 'true',
+            'ttl' => $ttl,
+            'fields' => $fields,
+            'submit' => $plain($submitTemplate),
+            'submit_template' => $submitTemplate,
+        ];
+    }
+
+    /** Alias matching the reference public wrapper name. */
+    public static function resolveForm(Node $formNode, array $data, array $options = []): array
+    {
+        return self::resolve($formNode, $data, $options);
+    }
+
+    private static function scalarString(mixed $value): string
+    {
+        return is_array($value) ? Compat::pyRepr($value) : Compat::pyStr($value);
+    }
+}
