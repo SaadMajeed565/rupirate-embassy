@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Rupirate\Negotiate\Tests\Core;
+namespace Rupirate\Embassy\Tests\Core;
 
 use PHPUnit\Framework\TestCase;
-use Rupirate\Negotiate\Core\ActionToken;
-use Rupirate\Negotiate\Core\AgentRenderer;
-use Rupirate\Negotiate\Core\FormResolver;
-use Rupirate\Negotiate\Core\HumanProps;
-use Rupirate\Negotiate\Core\Nyml;
-use Rupirate\Negotiate\Core\Parser;
-use Rupirate\Negotiate\Core\SubmitResponseRenderer;
+use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\Core\AgentRenderer;
+use Rupirate\Embassy\Core\FormResolver;
+use Rupirate\Embassy\Core\HumanProps;
+use Rupirate\Embassy\Core\Nyml;
+use Rupirate\Embassy\Core\Parser;
+use Rupirate\Embassy\Core\SubmitResponseRenderer;
 
 /**
  * Shared NYML v0.3 golden files, reproduced byte for byte from PHP.

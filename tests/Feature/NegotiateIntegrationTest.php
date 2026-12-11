@@ -1,16 +1,16 @@
 <?php
 
-namespace Rupirate\Negotiate\Tests\Feature;
+namespace Rupirate\Embassy\Tests\Feature;
 
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Orchestra\Testbench\TestCase;
-use Rupirate\Negotiate\Core\ActionToken;
-use Rupirate\Negotiate\Facades\Embassy;
-use Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware;
-use Rupirate\Negotiate\EmbassyServiceProvider;
+use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\Facades\Negotiate;
+use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
+use Rupirate\Embassy\EmbassyServiceProvider;
 
 class NegotiateIntegrationTest extends TestCase
 {
@@ -21,7 +21,7 @@ class NegotiateIntegrationTest extends TestCase
 
     protected function getPackageAliases($app): array
     {
-        return ['Embassy' => Embassy::class];
+        return ['Embassy' => Negotiate::class];
     }
 
     protected function defineEnvironment($app): void
@@ -41,7 +41,7 @@ class NegotiateIntegrationTest extends TestCase
         parent::setUp();
         // .md stripping must run before routing, as in a real app
         // (global prepend in bootstrap/app.php).
-        $this->app->make(Kernel::class)->prependMiddleware(NegotiateFormatMiddleware::class);
+        $this->app->make(Kernel::class)->prependMiddleware(EmbassyFormatMiddleware::class);
     }
 
     protected function defineRoutes($router): void
@@ -49,7 +49,7 @@ class NegotiateIntegrationTest extends TestCase
 
         Route::middleware('web')->group(function () {
             Route::get('/customers/{customer}', function (string $customer) {
-                return Embassy::page('customers.show', [
+                return Negotiate::page('customers.show', [
                     'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                     'invoices' => [
                         ['number' => 1042, 'amount' => 1500, 'status' => 'unpaid'],
@@ -229,14 +229,14 @@ class NegotiateIntegrationTest extends TestCase
         $router = $this->app->make('router');
         $this->assertArrayHasKey('embassy.token', $router->getMiddleware());
         $this->assertArrayHasKey('embassy.format', $router->getMiddleware());
-        $this->assertSame('Customers/Show', Embassy::componentFor('customers.show'));
+        $this->assertSame('Customers/Show', Negotiate::componentFor('customers.show'));
     }
 
     public function test_production_claim_store_rejects_file_driver(): void
     {
-        $store = new \Rupirate\Negotiate\Claim\CacheClaimStore(
+        $store = new \Rupirate\Embassy\Claim\CacheClaimStore(
             $this->app->make('cache')->store('array'), 'file', true);
-        $this->expectException(\Rupirate\Negotiate\Exceptions\NegotiateConfigException::class);
+        $this->expectException(\Rupirate\Embassy\Exceptions\EmbassyConfigException::class);
         $store->claim('jti', time() + 60);
     }
 

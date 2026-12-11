@@ -1,6 +1,6 @@
 <?php
 
-namespace Rupirate\Negotiate\Http\Middleware;
+namespace Rupirate\Embassy\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
@@ -13,13 +13,13 @@ use Symfony\Component\HttpFoundation\Response;
  * Register GLOBALLY and FIRST (before routing), in bootstrap/app.php:
  *
  *   ->withMiddleware(function (Middleware $middleware) {
- *       $middleware->prepend(\Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware::class);
+ *       $middleware->prepend(\Rupirate\Negotiate\Http\Middleware\EmbassyFormatMiddleware::class);
  *   })
  *
  * As route middleware it would run too late — routing would already have
  * matched {id} = "42.md".
  */
-class NegotiateFormatMiddleware
+class EmbassyFormatMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {

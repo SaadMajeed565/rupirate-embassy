@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Rupirate\Negotiate\Core;
+namespace Rupirate\Embassy\Core;
 
 /**
  * In-memory claim store for tests and single-process use only.

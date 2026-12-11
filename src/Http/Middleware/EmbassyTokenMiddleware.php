@@ -1,14 +1,14 @@
 <?php
 
-namespace Rupirate\Negotiate\Http\Middleware;
+namespace Rupirate\Embassy\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use Rupirate\Negotiate\Core\ActionToken;
-use Rupirate\Negotiate\Core\SubmitResponseRenderer;
-use Rupirate\Negotiate\NegotiateManager;
+use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\Core\SubmitResponseRenderer;
+use Rupirate\Embassy\EmbassyManager;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -34,9 +34,9 @@ use Symfony\Component\HttpFoundation\Response;
  * Requests without a token pass through untouched (human session CSRF
  * and normal Laravel behaviour apply).
  */
-class NegotiateTokenMiddleware
+class EmbassyTokenMiddleware
 {
-    public function __construct(private NegotiateManager $negotiate)
+    public function __construct(private EmbassyManager $negotiate)
     {
     }
 

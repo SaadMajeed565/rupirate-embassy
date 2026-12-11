@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Rupirate\Negotiate\Core;
+namespace Rupirate\Embassy\Core;
 
 /**
  * Link-target scheme allowlist (reference safe_url):

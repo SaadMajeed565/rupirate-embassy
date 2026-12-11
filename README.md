@@ -18,7 +18,7 @@ public function show(Customer $customer)
 {
     $this->authorize('view', $customer);
 
-    return Embassy::page('customers.show', [
+    return Negotiate::page('customers.show', [
         'customer' => $customer->only('id', 'name', 'balance'),
         'invoices' => $invoices,
     ]);
@@ -157,7 +157,7 @@ token ever appears in human props.
 
 ## Vue side
 
-`Embassy::page('customers.show', …)` renders Inertia component
+`Negotiate::page('customers.show', …)` renders Inertia component
 `Customers/Show` by convention (override per call with `component:` or in
 config). Props: your raw data, plus `negotiate` = `{ strings, lists, forms }`
 resolved server-side from the `.nyml` file. Strings are plain text, or link

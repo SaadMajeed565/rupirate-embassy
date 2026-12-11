@@ -1,12 +1,12 @@
 {
     "autoload": {
         "psr-4": {
-            "Rupirate\\Negotiate\\": "src/"
+            "Rupirate\\Embassy\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Rupirate\\Negotiate\\Tests\\": "tests/"
+            "Rupirate\\Embassy\\Tests\\": "tests/"
         }
     },
     "config": {
@@ -16,10 +16,10 @@
     "extra": {
         "laravel": {
             "aliases": {
-                "Embassy": "Rupirate\\Negotiate\\Facades\\Embassy"
+                "Negotiate": "Rupirate\\Embassy\\Facades\\Negotiate"
             },
             "providers": [
-                "Rupirate\\Negotiate\\EmbassyServiceProvider"
+                "Rupirate\\Embassy\\EmbassyServiceProvider"
             ]
         }
     },

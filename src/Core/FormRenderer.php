@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Rupirate\Negotiate\Core;
+namespace Rupirate\Embassy\Core;
 
 /**
  * The two exact agent form wire formats (golden-locked). Input is a

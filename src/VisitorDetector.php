@@ -1,9 +1,9 @@
 <?php
 
-namespace Rupirate\Negotiate;
+namespace Rupirate\Embassy;
 
 use Illuminate\Http\Request;
-use Rupirate\Negotiate\Core\AcceptNegotiator;
+use Rupirate\Embassy\Core\AcceptNegotiator;
 
 /**
  * Decides the output FORMAT for a request: 'human', 'agent_html' or
@@ -23,7 +23,7 @@ class VisitorDetector
 
     public function format(Request $request): string
     {
-        // Set by NegotiateFormatMiddleware when the URL ended in .md.
+        // Set by EmbassyFormatMiddleware when the URL ended in .md.
         if ($request->attributes->get('embassy_format') === 'agent_markdown'
             || $request->attributes->get('negotiate_format') === 'agent_markdown') {
             return 'agent_markdown';

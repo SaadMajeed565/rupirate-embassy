@@ -1,13 +1,13 @@
 <?php
 
-namespace Rupirate\Negotiate;
+namespace Rupirate\Embassy;
 
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
-use Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware;
-use Rupirate\Negotiate\Http\Middleware\NegotiateTokenMiddleware;
+use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
+use Rupirate\Embassy\Http\Middleware\EmbassyTokenMiddleware;
 
 class EmbassyServiceProvider extends ServiceProvider
 {
@@ -21,15 +21,15 @@ class EmbassyServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->singleton(NegotiateManager::class, function ($app) {
-            return new NegotiateManager(
+        $this->app->singleton(EmbassyManager::class, function ($app) {
+            return new EmbassyManager(
                 $app,
                 $app->make('config'),
                 $app->make(VisitorDetector::class),
             );
         });
 
-        $this->app->alias(NegotiateManager::class, 'embassy');
+        $this->app->alias(EmbassyManager::class, 'embassy');
     }
 
     public function boot(Router $router): void
@@ -44,12 +44,12 @@ class EmbassyServiceProvider extends ServiceProvider
         //   'embassy.format' — global: strip .md before routing.
         //     Register in bootstrap/app.php:
         //       ->withMiddleware(fn (Middleware $m) =>
-        //           $m->prepend(\Rupirate\Negotiate\Http\Middleware\NegotiateFormatMiddleware::class))
+        //           $m->prepend(\Rupirate\Negotiate\Http\Middleware\EmbassyFormatMiddleware::class))
         //   'embassy.token' — on agent form submit routes, AFTER auth
         //     and throttle middleware so 401/429 do not burn the token:
         //       ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment'])
-        $router->aliasMiddleware('embassy.format', NegotiateFormatMiddleware::class);
-        $router->aliasMiddleware('embassy.token', NegotiateTokenMiddleware::class);
+        $router->aliasMiddleware('embassy.format', EmbassyFormatMiddleware::class);
+        $router->aliasMiddleware('embassy.token', EmbassyTokenMiddleware::class);
 
         $this->registerCsrfExemption();
         $this->validateProductionConfig();
@@ -63,14 +63,14 @@ class EmbassyServiceProvider extends ServiceProvider
 
         // Fail fast in production for unsafe claim stores. This is intentionally
         // eager because a misconfigured store would otherwise fail at first agent submit.
-        $this->app->make(NegotiateManager::class)->claimStore();
+        $this->app->make(EmbassyManager::class)->claimStore();
     }
 
     /**
      * A request carrying _negotiate_token to a route protected by
      * embassy.token middleware is exempt from session CSRF: the signed
      * one-time token bound to sub (user/session) is the CSRF defence, and
-     * NegotiateTokenMiddleware rejects invalid/reused tokens with the
+     * EmbassyTokenMiddleware rejects invalid/reused tokens with the
      * generic 403/409 before the controller runs.
      *
      * The route-middleware check matters: without embassy.token on the
@@ -95,7 +95,7 @@ class EmbassyServiceProvider extends ServiceProvider
             foreach ($route->gatherMiddleware() as $middleware) {
                 if (is_string($middleware)
                     && (str_starts_with($middleware, 'embassy.token')
-                        || str_starts_with($middleware, NegotiateTokenMiddleware::class))) {
+                        || str_starts_with($middleware, EmbassyTokenMiddleware::class))) {
                     return true;
                 }
             }

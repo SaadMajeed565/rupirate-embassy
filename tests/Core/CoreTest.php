@@ -2,22 +2,22 @@
 
 declare(strict_types=1);
 
-namespace Rupirate\Negotiate\Tests\Core;
+namespace Rupirate\Embassy\Tests\Core;
 
 use PHPUnit\Framework\TestCase;
-use Rupirate\Negotiate\Core\AcceptNegotiator;
-use Rupirate\Negotiate\Core\ActionToken;
-use Rupirate\Negotiate\Core\AgentRenderer;
-use Rupirate\Negotiate\Core\FormResolver;
-use Rupirate\Negotiate\Core\HumanProps;
-use Rupirate\Negotiate\Core\InMemoryClaimStore;
-use Rupirate\Negotiate\Core\Node;
-use Rupirate\Negotiate\Core\Nyml;
-use Rupirate\Negotiate\Core\NymlError;
-use Rupirate\Negotiate\Core\Parser;
-use Rupirate\Negotiate\Core\SafeUrl;
-use Rupirate\Negotiate\Core\SubmitResponseRenderer;
-use Rupirate\Negotiate\Core\TextRenderer;
+use Rupirate\Embassy\Core\AcceptNegotiator;
+use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\Core\AgentRenderer;
+use Rupirate\Embassy\Core\FormResolver;
+use Rupirate\Embassy\Core\HumanProps;
+use Rupirate\Embassy\Core\InMemoryClaimStore;
+use Rupirate\Embassy\Core\Node;
+use Rupirate\Embassy\Core\Nyml;
+use Rupirate\Embassy\Core\NymlError;
+use Rupirate\Embassy\Core\Parser;
+use Rupirate\Embassy\Core\SafeUrl;
+use Rupirate\Embassy\Core\SubmitResponseRenderer;
+use Rupirate\Embassy\Core\TextRenderer;
 
 /**
  * Port of the behaviour cases in test_nyml.py (NYML v0.3 reference),

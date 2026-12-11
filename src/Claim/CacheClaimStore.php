@@ -1,10 +1,10 @@
 <?php
 
-namespace Rupirate\Negotiate\Claim;
+namespace Rupirate\Embassy\Claim;
 
 use Illuminate\Contracts\Cache\Repository;
-use Rupirate\Negotiate\Core\ClaimStore;
-use Rupirate\Negotiate\Exceptions\NegotiateConfigException;
+use Rupirate\Embassy\Core\ClaimStore;
+use Rupirate\Embassy\Exceptions\EmbassyConfigException;
 
 /**
  * One-time token claim store backed by Laravel Cache::add (atomic
@@ -27,7 +27,7 @@ class CacheClaimStore implements ClaimStore
     public function claim(string $jti, int $exp, ?int $now = null): bool
     {
         if ($this->production && in_array($this->driver, ['file', 'array', null], true)) {
-            throw new NegotiateConfigException(
+            throw new EmbassyConfigException(
                 'negotiate claim store must be a shared atomic cache store '
                 . '(redis, memcached or database) in production; '
                 . 'file/array drivers cannot claim one-time tokens safely. '

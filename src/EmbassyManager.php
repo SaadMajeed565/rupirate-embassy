@@ -1,6 +1,6 @@
 <?php
 
-namespace Rupirate\Negotiate;
+namespace Rupirate\Embassy;
 
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
@@ -10,19 +10,19 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
-use Rupirate\Negotiate\Claim\CacheClaimStore;
-use Rupirate\Negotiate\Core\ActionToken;
-use Rupirate\Negotiate\Core\AgentRenderer;
-use Rupirate\Negotiate\Core\ClaimStore;
-use Rupirate\Negotiate\Core\FormResolver;
-use Rupirate\Negotiate\Core\HumanProps;
-use Rupirate\Negotiate\Core\Node;
-use Rupirate\Negotiate\Core\NymlError;
-use Rupirate\Negotiate\Core\Parser;
-use Rupirate\Negotiate\Exceptions\NegotiateConfigException;
+use Rupirate\Embassy\Claim\CacheClaimStore;
+use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\Core\AgentRenderer;
+use Rupirate\Embassy\Core\ClaimStore;
+use Rupirate\Embassy\Core\FormResolver;
+use Rupirate\Embassy\Core\HumanProps;
+use Rupirate\Embassy\Core\Node;
+use Rupirate\Embassy\Core\NymlError;
+use Rupirate\Embassy\Core\Parser;
+use Rupirate\Embassy\Exceptions\EmbassyConfigException;
 
 /**
- * Embassy::page('customers.show', $data) — one .nyml definition serves
+ * Negotiate::page('customers.show', $data) — one .nyml definition serves
  * the human Inertia/Vue page and AI agents, from the same controller data.
  *
  * Visitor detection chooses the output format only. It must never change
@@ -34,7 +34,7 @@ use Rupirate\Negotiate\Exceptions\NegotiateConfigException;
  * passed under the `embassy` prop (and `negotiate` for BC); the raw controller $data is passed
  * alongside it (those keys are reserved and overwritten).
  */
-class NegotiateManager
+class EmbassyManager
 {
     public function __construct(
         private Application $app,
@@ -145,7 +145,7 @@ class NegotiateManager
         $driver = $this->config->get('cache.stores.' . $store . '.driver');
 
         if ($this->app->environment('production') && in_array($driver, ['file', 'array', null], true)) {
-            throw new NegotiateConfigException(
+            throw new EmbassyConfigException(
                 'negotiate claim store must be a shared atomic cache store '
                 . '(redis, memcached or database) in production; '
                 . 'file/array drivers cannot claim one-time tokens safely. '
@@ -230,7 +230,7 @@ class NegotiateManager
     {
         $secret = $this->secret();
         if (! $secret) {
-            throw new NegotiateConfigException(
+            throw new EmbassyConfigException(
                 'negotiate secret is not configured (set NEGOTIATE_SECRET or APP_KEY).'
             );
         }
@@ -279,7 +279,7 @@ class NegotiateManager
             if (is_file($legacy)) {
                 $path = $legacy;
             } else {
-                throw new NegotiateConfigException(
+                throw new EmbassyConfigException(
                     "NYML definition not found for '{$key}': expected {$path}"
                 );
             }
@@ -288,7 +288,7 @@ class NegotiateManager
         $tree = Parser::parse(file_get_contents($path), basename($path));
         $pageNode = $tree->children[$nodeKey] ?? null;
         if (! $pageNode instanceof Node) {
-            throw new NegotiateConfigException(
+            throw new EmbassyConfigException(
                 "NYML page node '{$nodeKey}:' not found in {$path}"
             );
         }
