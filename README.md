@@ -82,33 +82,10 @@ No bot logic in controllers. The same URL negotiates:
   (redis / memcached / database) for one-time token claims.
   file/array drivers are a production config error (fails fast in production).
 
-## Install (local, until Packagist)
-
-The package is not on Packagist yet. Use a Composer **path repository**
-pointing at your checkout of `rupirate-negotiate`:
-
-```jsonc
-// your app's composer.json
-{
-    "repositories": [
-        {
-            "type": "path",
-            "url": "../rupirate-negotiate",
-            "options": { "symlink": true }
-        }
-    ],
-    "require": {
-        "rupirate/embassy": "^0.3"
-    }
-}
-```
-
-With `"symlink": true` (the default for path repositories) edits in the
-package checkout are live in your app — ideal while developing both.
-Use `"symlink": false` to copy instead. Then:
+## Install
 
 ```bash
-composer update rupirate/embassy
+composer require rupirate/embassy
 php artisan vendor:publish --tag=embassy-config   # optional; defaults work
 ```
 
@@ -242,7 +219,6 @@ vendor/bin/phpunit --testsuite=Feature
 
 ## Known gaps (v0.3.x)
 
-- Not on Packagist yet — path-repository install only.
 - `llms.txt` / robots generation not included yet.
 - 409 check-result URL is global config, not per-route yet.
 - Editor grammar for `.nyml` exists in the spec workspace, not yet published as a VS Code extension.
