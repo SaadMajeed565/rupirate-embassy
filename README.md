@@ -28,7 +28,7 @@ public function show(Customer $customer)
 ```
 
 ```nyml
-# resources/negotiate/customers.nyml  (one file per area — that's the whole per-page cost)
+# resources/embassy/customers.nyml  (one file per area — that's the whole per-page cost)
 show:
   title: # Customer: :customer.name
   balance: Balance due: Rs :customer.balance|number
