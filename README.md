@@ -73,6 +73,17 @@ No bot logic in controllers. The same URL serves:
 
 > Visitor detection chooses the output format only. It must never change what data a visitor is allowed to see or what actions they are allowed to take. A request claiming to be a known AI bot gets the same authorization as any other request from the same session.
 
+## Use with JSON APIs / separate frontend
+
+Embassy is not a JSON API serializer. `Negotiate::page()` returns an Inertia page for humans and agent markdown/HTML for agents; it does not return JSON.
+
+For apps where Laravel is a backend API and the frontend is separate (SPA/mobile/another client):
+
+- Keep existing JSON API routes/controllers as-is (`routes/api.php`, Sanctum/Passport/token auth, JSON responses).
+- Add web routes that return `Negotiate::page(...)` for agent-readable (and optionally Inertia browser) pages. These can reuse the same domain data/authorization.
+- Agent form submits go to those web routes with the signed one-time `_embassy_token` (`embassy.token` middleware). Your SPA/API continues using its own auth/CSRF mechanism.
+- Both channels can run side-by-side in the same Laravel app.
+
 ## Requirements
 
 - PHP 8.2+
