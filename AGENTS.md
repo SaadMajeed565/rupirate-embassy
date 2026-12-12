@@ -19,6 +19,15 @@
 - Never make format detection an auth decision. Preserve escaping/safe-URL/untrusted-data behavior.
 - Do not break NYML compatibility/golden expectations unless intentionally updating spec and tests.
 
+## README writing style (lock this)
+- Keep README short, practical, and step-by-step. No marketing fluff.
+- Structure in this order: one-line purpose, "How it works" table, Requirements, numbered setup steps (Install/env, middleware, NYML file, normal controller, routes, test/submit), then optional/advanced, validation, production checklist, security notes, license.
+- Use simple words and concrete code blocks. Prefer Laravel-normal controller examples (`Inertia::render()`, `view()`, JSON) and middleware-first setup.
+- Show imports in examples (`use Rupirate\Embassy;`).
+- NYML examples must use real Embassy NYML syntax (no quotes needed for normal text, `|` only for multiline blocks, `:path` placeholders, `form:` with `route/params/fields/submit`).
+- Label optional/advanced sections clearly; keep the default path obvious.
+- Include copy-paste curl/command checks where useful (`embassy:validate`, `.md`, markdown Accept).
+
 ## Commands
 - Tests (all): `vendor/bin/phpunit`
 - Core only: `vendor/bin/phpunit --testsuite=Core`
