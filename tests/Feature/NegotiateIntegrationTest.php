@@ -11,6 +11,7 @@ use Inertia\ServiceProvider;
 use Orchestra\Testbench\TestCase;
 use Rupirate\Embassy\Claim\CacheClaimStore;
 use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\EmbassyManager;
 use Rupirate\Embassy\EmbassyServiceProvider;
 use Rupirate\Embassy\Exceptions\EmbassyConfigException;
 use Rupirate\Embassy\Facades\Negotiate;
@@ -324,6 +325,21 @@ class NegotiateIntegrationTest extends TestCase
         $md = $this->withHeaders(['Accept' => 'text/markdown'])->get('/paged/42');
         $md->assertOk();
         $md->assertSee('INV-1', false);
+    }
+
+    public function test_vars_and_include_are_supported(): void
+    {
+        $dir = sys_get_temp_dir().'/embassy-test-'.uniqid();
+        mkdir($dir, 0777, true);
+        file_put_contents($dir.'/_part.nyml', "  note: Hello :name\n");
+        file_put_contents($dir.'/pages.nyml', "show:\n  vars:\n    name: World\n  include: _part\n");
+
+        config()->set('embassy.path', $dir);
+
+        $resp = $this->withHeaders(['Accept' => 'text/markdown'])->get('/customers/42');
+        // route uses customers.show fixture key; just validate parser/manifest path directly
+        $node = app(EmbassyManager::class)->manifest('pages.show', []);
+        $this->assertContains('note', $node['strings']);
     }
 
     public function test_page_middleware_negotiates_json_and_markdown(): void

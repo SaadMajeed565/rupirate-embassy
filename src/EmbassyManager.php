@@ -144,11 +144,15 @@ class EmbassyManager
         $normalized = $this->normalizeData($this->withVars($pageNode, $data));
         $props = $this->humanProps($pageNode, $normalized, $filename);
 
+        $strings = $props['strings'] ?? [];
+        $lists = $props['lists'] ?? [];
+        $forms = $props['forms'] ?? [];
+
         return [
             'key' => $key,
-            'strings' => array_keys($props['strings'] ?? []),
-            'lists' => array_keys($props['lists'] ?? []),
-            'forms' => $props['forms'] ?? [],
+            'strings' => array_keys(is_array($strings) ? $strings : (array) $strings),
+            'lists' => array_keys(is_array($lists) ? $lists : (array) $lists),
+            'forms' => is_array($forms) ? $forms : (array) $forms,
         ];
     }
 
@@ -450,8 +454,23 @@ class EmbassyManager
                 $include = str_replace('.', '/', $m[2]);
                 $includePath = $base.'/'.$include.'.nyml';
                 $included = $this->readNyml($includePath, $base, $seen);
-                foreach (preg_split('/\r\n|\r|\n/', rtrim($included, "\n")) ?: [] as $incLine) {
-                    $out[] = $incLine === '' ? '' : $indent.$incLine;
+                $includedLines = preg_split('/\r\n|\r|\n/', rtrim($included, "\n")) ?: [];
+                $min = null;
+                foreach ($includedLines as $incLine) {
+                    if (trim($incLine) === '') {
+                        continue;
+                    }
+                    $n = strlen($incLine) - strlen(ltrim($incLine, ' '));
+                    $min = $min === null ? $n : min($min, $n);
+                }
+                $min ??= 0;
+                foreach ($includedLines as $incLine) {
+                    if ($incLine === '') {
+                        $out[] = '';
+
+                        continue;
+                    }
+                    $out[] = $indent.substr($incLine, $min);
                 }
 
                 continue;
