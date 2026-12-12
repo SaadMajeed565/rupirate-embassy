@@ -516,8 +516,28 @@ class EmbassyManager
                     continue;
                 }
                 if ($key === 'form') {
+                    // Validation has no controller data, so a declared
+                    // param like `table: :table.id` resolves to '' and
+                    // route() would throw "missing parameter" even though
+                    // the NYML is valid. Substitute a dummy value only
+                    // for placeholder params that resolved empty; the
+                    // resolver still checks the route exists and that
+                    // declared param names match (missing/extra fail),
+                    // and a literal empty param still fails as at runtime.
+                    $resolver = $this->routeResolver();
+                    $paramsNode = $child->get('params');
+                    $routes = function (string $name, array $params) use ($resolver, $paramsNode): string {
+                        foreach ($params as $pname => $value) {
+                            $template = $paramsNode?->get($pname)?->value ?? '';
+                            if ($value === '' && str_contains($template, ':')) {
+                                $params[$pname] = '0';
+                            }
+                        }
+
+                        return $resolver($name, $params);
+                    };
                     \Rupirate\Embassy\Core\FormResolver::resolve($child, [], [
-                        'routes' => $this->routeResolver(),
+                        'routes' => $routes,
                         'strict' => false,
                         'filename' => $filename,
                         'default_ttl' => (int) $this->config->get('embassy.token_ttl', 900),

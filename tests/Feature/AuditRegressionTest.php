@@ -215,6 +215,34 @@ class AuditRegressionTest extends TestCase
         $this->assertStringContainsString('"title"', Artisan::output());
     }
 
+    public function test_validate_accepts_parameterized_form_route(): void
+    {
+        $dir = sys_get_temp_dir().'/embassy-validate-params-'.uniqid();
+        mkdir($dir, 0777, true);
+        $write = function (string $params) use ($dir): void {
+            file_put_contents($dir.'/pages.nyml',
+                "show:\n  title: Hi\n  payment:\n    form:\n      agent: true\n"
+                ."      route: payments.store\n".$params
+                ."      fields:\n        amount:\n          label: Amount\n      submit: Go\n");
+        };
+        config()->set('embassy.path', $dir);
+
+        // Declared param is a placeholder; validation has no controller
+        // data, so this must not false-positive as a missing parameter.
+        $write("      params:\n        customer: :customer.id\n");
+        $this->assertSame(0, Artisan::call('embassy:validate'), Artisan::output());
+
+        // Omitting a required route param still fails.
+        $write('');
+        $this->assertSame(1, Artisan::call('embassy:validate'));
+        $this->assertStringContainsString("needs param 'customer'", Artisan::output());
+
+        // An unknown extra param still fails.
+        $write("      params:\n        customer: :customer.id\n        bogus: :bogus.id\n");
+        $this->assertSame(1, Artisan::call('embassy:validate'));
+        $this->assertStringContainsString('unknown params', Artisan::output());
+    }
+
     public function test_include_inside_multiline_block_is_literal(): void
     {
         $dir = sys_get_temp_dir().'/embassy-include-'.uniqid();
