@@ -8,17 +8,23 @@
 
 > Package: `rupirate/embassy`
 
-Serve Laravel pages to humans and AI agents from one source: Inertia for browsers,
+Serve Laravel pages to humans and AI agents from one source: your normal Laravel responses for humans,
 semantic HTML/markdown with signed one-time form actions so agents can interact,
 not just read.
 
-Embassy is the package. `Negotiate::page()` chooses the right representation for each visitor (human UI, agent HTML, or markdown).
+Embassy lets you keep normal Laravel controller responses (`Inertia::render()`, `view()`, JSON resources/arrays) and add agent/JSON negotiation with middleware.
 
-One definition file serves both the human page and AI agents, from the same
-controller data. Humans get the full Inertia/Vue page; AI agents get a plain
+One `.nyml` definition serves both the human page and AI agents, from the same controller data. Humans keep your normal UI; AI agents get a plain
 Web 1.0-style page (semantic HTML, or markdown) with **working forms** —
 signed, one-time action tokens instead of session CSRF, so cookieless agents
 can actually submit.
+
+```php
+// routes/web.php
+Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
+    ->get('/customers/{customer}', [CustomerController::class, 'show'])
+    ->name('customers.show');
+```
 
 ```php
 // app/Http/Controllers/CustomerController.php
@@ -26,10 +32,14 @@ public function show(Customer $customer)
 {
     $this->authorize('view', $customer);
 
-    return Negotiate::page('customers.show', [
+    $data = [
         'customer' => $customer->only('id', 'name', 'balance'),
         'invoices' => $invoices,
-    ]);
+    ];
+
+    Negotiate::provide($data); // optional but explicit for Inertia/view responses
+
+    return Inertia::render('Customers/Show', $data);
 }
 ```
 
@@ -73,44 +83,64 @@ No bot logic in controllers. The same URL serves:
 
 | Visitor | Response |
 |---|---|
-| Browser | Inertia `Customers/Show`, props = `embassy` (resolved strings/lists/forms) + your raw data |
-| AI user-agent (GPTBot, ClaudeBot, …) | Plain agent HTML, real `<form>` with hidden `_embassy_token` |
+| Browser | Your normal Laravel response (`Inertia::render()`, `view()`, JSON) |
+| AI user-agent (GPTBot, ClaudeBot, …) | Agent HTML with a real `<form>` and hidden `_embassy_token` |
 | `Accept: text/markdown`, or `/customers/42.md` | Agent markdown with a described `[Action]` block |
 
 > Visitor detection chooses the output format only. It must never change what data a visitor is allowed to see or what actions they are allowed to take. A request claiming to be a known AI bot gets the same authorization as any other request from the same session.
 
-## One API for Inertia / Blade / Livewire / JSON SPA
+## Advanced: explicit channel control
 
-Use `Negotiate::page()` for all frontend styles from one endpoint:
+Default human channel is configured once (`EMBASSY_HUMAN_ADAPTER=inertia|blade|livewire|html`).
+If you need explicit per-endpoint control, `Negotiate::page()` is available:
 
 ```php
-return Negotiate::page('customers.show', $data, [
-    'inertia' => 'Customers/Show',                        // Inertia app
-    'blade' => 'customers.show',                          // Blade view
-    'json' => fn (array $data) => new CustomerResource($data['customer']), // API/SPA/mobile
-    // 'html' => fn ($data, $embassy, $request) => view(...), // custom
-    // 'default' => 'inertia', // per-route fallback
-]);
+public function show(Customer $customer)
+{
+    $this->authorize('view', $customer);
+
+    $data = [
+        'customer' => $customer->only('id', 'name', 'balance'),
+        'invoices' => $customer->invoices->get(['number', 'amount', 'status']),
+    ];
+
+    return Negotiate::page('customers.show', $data, [
+        'inertia' => 'Customers/Show',
+        'blade' => 'customers.show',
+        'json' => true,
+    ]);
+}
 ```
 
-- `Accept: text/markdown` / `.md` / AI UA => NYML markdown/HTML (agent)
-- `Accept: application/json` (and JSON channel configured) => JSON handler result
-- normal browser => configured human channel (`inertia`/`blade`/`livewire`/`html`)
-
-`Negotiate::page('customers.show', $data, 'Customers/Show')` is shorthand for Inertia.
+Prefer the middleware-first approach for normal Laravel controllers.
 
 ### Middleware-only (no Negotiate::page() in controller)
 
 Controllers can just return data; middleware negotiates the response:
 
 ```php
-Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
-    ->get('/customers/{customer}', function (Customer $customer) {
-        return [
-            'customer' => $customer->only('id', 'name', 'balance'),
-            'invoices' => ...,
-        ];
-    });
+Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page']) // key defaults to route name
+    ->get('/customers/{customer}', [CustomerController::class, 'show'])
+    ->name('customers.show');
+```
+
+Or set an explicit key:
+
+```php
+Route::middleware(['embassy.format', 'embassy.page:customers.show'])
+    ->get('/customers/{customer}', [CustomerController::class, 'show']);
+```
+
+```php
+public function show(Customer $customer): array
+{
+    $this->authorize('view', $customer);
+
+    return [
+        'customer' => $customer->only('id', 'name', 'balance'),
+        'invoices' => $customer->invoices->map->only(['number', 'amount', 'status'])->all(),
+    ];
+}
 ```
 
 - JSON client => JSON (passthrough)
@@ -125,10 +155,20 @@ Same endpoint, same controller data; SPA stays separate and consumes JSON:
 
 ```php
 Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
-    ->get('/customers/{customer}', fn (Customer $customer) => [
+    ->get('/customers/{customer}', [CustomerController::class, 'show'])
+    ->name('customers.show');
+```
+
+```php
+public function show(Customer $customer): JsonResponse
+{
+    $this->authorize('view', $customer);
+
+    return response()->json([
         'customer' => $customer->only('id', 'name', 'balance'),
-        'invoices' => ...,
+        'invoices' => $customer->invoices,
     ]);
+}
 ```
 
 Set default human fallback in config/env (one default): `EMBASSY_HUMAN_ADAPTER=inertia|blade|livewire|json`.
@@ -196,9 +236,9 @@ token ever appears in human props.
 
 ## Human side
 
-- **Inertia/Vue:** `Negotiate::page('customers.show', $data, 'Customers/Show')` (or `['inertia' => ...]`). Props include your raw data plus `embassy` = `{ strings, lists, forms }`.
-- **Blade/Livewire:** `['blade' => 'customers.show']` (view receives `$embassy` + your data).
-- **JSON/SPA API:** `['json' => fn (array $data) => ...]` returns your JSON for JSON clients; agents still get NYML.
+- **Inertia/Vue:** return your normal `Inertia::render(...)` response. Add `embassy.page` middleware and call `Negotiate::provide($data)` when the middleware needs explicit data.
+- **Blade/Livewire:** return your normal `view(...)` response.
+- **JSON/SPA API:** return your normal JSON/Resource response.
 
 NYML strings are plain text, or link segments `[{text}, {text, href}]` when a template contains a link — handle both, render with `{{ }}`, never `v-html`. See [examples/vue/Customers/Show.vue](examples/vue/Customers/Show.vue) and [examples/](examples/).
 

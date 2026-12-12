@@ -138,6 +138,16 @@ class EmbassyManager
         return $data;
     }
 
+    /**
+     * Store data for embassy.page middleware when returning Inertia/view responses.
+     */
+    public function provide(array $data): array
+    {
+        $this->app->make(Request::class)->attributes->set('embassy_data', $data);
+
+        return $data;
+    }
+
     public function manifest(string $key, array $data = []): array
     {
         [$pageNode, $filename] = $this->loadPageNode($key);

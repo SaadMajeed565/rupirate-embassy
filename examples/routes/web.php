@@ -3,10 +3,11 @@
 use App\Http\Controllers\CustomerController;
 use Illuminate\Support\Facades\Route;
 
-// Same controller serves humans and agents. Format is selected by Embassy:
-// browser -> Inertia, AI user-agent -> agent HTML,
+// Same controller serves humans and agents. Embassy selects format:
+// browser -> normal app response, AI user-agent -> agent HTML,
 // /customers/42.md or Accept: text/markdown -> agent markdown.
-Route::get('/customers/{customer}', [CustomerController::class, 'show'])
+Route::middleware(['embassy.format', 'embassy.page:customers.show'])
+    ->get('/customers/{customer}', [CustomerController::class, 'show'])
     ->name('customers.show');
 
 // Agent form submits: embassy.token AFTER auth + throttle so 401/429

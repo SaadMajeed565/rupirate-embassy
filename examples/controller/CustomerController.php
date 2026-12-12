@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Rupirate\Embassy\Facades\Negotiate;
 
 class CustomerController extends Controller
@@ -11,18 +12,19 @@ class CustomerController extends Controller
     public function show(Customer $customer)
     {
         // Authorize first, then pass only the data this user may see.
-        // Visitor detection chooses the output format only — a request
-        // claiming to be an AI bot gets the same authorization as any
-        // other request from the same session. No bot logic here.
         $this->authorize('view', $customer);
 
-        return Negotiate::page('customers.show', [
+        $data = [
             'customer' => $customer->only('id', 'name', 'balance'),
             'invoices' => $customer->invoices()
                 ->latest()->limit(10)
                 ->get(['number', 'amount', 'status']),
-        ]);
-        // Human  -> Inertia 'Customers/Show' with `embassy` props + raw data
+        ];
+
+        Negotiate::provide($data); // used by embassy.page for agent/JSON negotiation
+
+        return Inertia::render('Customers/Show', $data);
+        // Human  -> normal Inertia response
         // AI UA  -> plain agent HTML with a signed-token payment form
         // .md / Accept: text/markdown -> agent markdown + [Action] block
     }
