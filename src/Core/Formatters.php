@@ -15,11 +15,9 @@ use DateTimeInterface;
 final class Formatters
 {
     /** @var list<string> */
-    public const NAMES = ['raw', 'number', 'money', 'date', 'upper', 'title'];
+    public const NAMES = ['raw', 'number', 'money', 'date', 'upper', 'lower', 'title', 'default', 'count', 'bool', 'json'];
 
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     /**
      * Parse a raw formatter chain such as "|number" or "\|date(d M Y)|upper"
@@ -70,7 +68,12 @@ final class Formatters
             'money' => self::money($value, $args, $path, $line, $filename),
             'date' => self::date($value, $args, $path, $line, $filename),
             'upper' => Compat::upper(Compat::stringify($value, $path, $line, $filename)),
+            'lower' => strtolower(Compat::stringify($value, $path, $line, $filename)),
             'title' => Compat::title(Compat::stringify($value, $path, $line, $filename)),
+            'default' => self::defaultValue($value, $args),
+            'count' => (string) self::countValue($value),
+            'bool' => self::boolValue($value),
+            'json' => self::jsonValue($value, $path, $line, $filename),
             'raw' => Compat::stringify($value, $path, $line, $filename),
             default => throw new NymlError("unknown formatter |{$name} on :{$path}", $line, $filename),
         };
@@ -91,6 +94,56 @@ final class Formatters
         return $args !== '' ? "{$args} {$amount}" : $amount;
     }
 
+    private static function defaultValue(mixed $value, string $args): string
+    {
+        if ($value === null || $value === '' || $value === false) {
+            return $args;
+        }
+        if (is_array($value) && $value === []) {
+            return $args;
+        }
+
+        return Compat::stringify($value, 'value', null, null);
+    }
+
+    private static function countValue(mixed $value): int
+    {
+        if ($value === null) {
+            return 0;
+        }
+        if (is_array($value)) {
+            return count($value);
+        }
+        if ($value instanceof \Countable) {
+            return count($value);
+        }
+        if ($value instanceof \Traversable) {
+            return iterator_count($value);
+        }
+        if (is_string($value)) {
+            return mb_strlen($value);
+        }
+
+        return 0;
+    }
+
+    private static function boolValue(mixed $value): string
+    {
+        $truthy = is_bool($value) ? $value : ($value !== null && $value !== '' && $value !== 0 && $value !== '0' && $value !== []);
+
+        return $truthy ? 'true' : 'false';
+    }
+
+    private static function jsonValue(mixed $value, string $path, ?int $line, ?string $filename): string
+    {
+        $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            throw new NymlError(":{$path}|json could not encode value", $line, $filename);
+        }
+
+        return $json;
+    }
+
     /**
      * PHP-style format argument (default Y-m-d) over an ISO date/datetime
      * string or a DateTimeInterface. Only the reference token set is
@@ -107,14 +160,14 @@ final class Formatters
             $dt = self::parseIsoDate($value);
             if ($dt === null) {
                 throw new NymlError(
-                    ":{$path}|date needs an ISO date, got " . Compat::pyRepr($value),
+                    ":{$path}|date needs an ISO date, got ".Compat::pyRepr($value),
                     $line,
                     $filename,
                 );
             }
         } else {
             throw new NymlError(
-                ":{$path}|date needs a date, got " . Compat::pyRepr($value),
+                ":{$path}|date needs a date, got ".Compat::pyRepr($value),
                 $line,
                 $filename,
             );
@@ -157,8 +210,8 @@ final class Formatters
         // datetime.fromisoformat() shape: date, optionally time (T or space
         // separator), optional fractional seconds and UTC offset / Z.
         $pattern = '/^(\d{4})-(\d{2})-(\d{2})'
-            . '(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?'
-            . '(Z|[+-]\d{2}:?\d{2}(?::?\d{2})?)?)?$/';
+            .'(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?'
+            .'(Z|[+-]\d{2}:?\d{2}(?::?\d{2})?)?)?$/';
         if (! preg_match($pattern, trim($value), $m)) {
             return null;
         }
@@ -192,7 +245,7 @@ final class Formatters
         }
 
         throw new NymlError(
-            ":{$path}|{$formatter} needs a number, got " . Compat::pyRepr($value),
+            ":{$path}|{$formatter} needs a number, got ".Compat::pyRepr($value),
             $line,
             $filename,
         );
@@ -205,7 +258,7 @@ final class Formatters
      */
     private static function grouped(float $num, int $decimals): string
     {
-        $formatted = sprintf('%.' . $decimals . 'f', $num);
+        $formatted = sprintf('%.'.$decimals.'f', $num);
         $negative = str_starts_with($formatted, '-');
         if ($negative) {
             $formatted = substr($formatted, 1);
@@ -213,14 +266,14 @@ final class Formatters
         [$intPart, $fracPart] = array_pad(explode('.', $formatted, 2), 2, null);
         $grouped = '';
         while (strlen($intPart) > 3) {
-            $grouped = ',' . substr($intPart, -3) . $grouped;
+            $grouped = ','.substr($intPart, -3).$grouped;
             $intPart = substr($intPart, 0, -3);
         }
-        $grouped = $intPart . $grouped;
+        $grouped = $intPart.$grouped;
         if ($fracPart !== null) {
-            $grouped .= '.' . $fracPart;
+            $grouped .= '.'.$fracPart;
         }
 
-        return ($negative ? '-' : '') . $grouped;
+        return ($negative ? '-' : '').$grouped;
     }
 }

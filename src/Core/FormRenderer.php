@@ -10,9 +10,7 @@ namespace Rupirate\Embassy\Core;
  */
 final class FormRenderer
 {
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     /**
      * text/html form: method, action URL, labelled inputs, select
@@ -22,49 +20,100 @@ final class FormRenderer
      * $values refills fields (selected option marked); password and file
      * inputs are never refilled.
      *
-     * @param array<string, mixed> $resolved
-     * @param array<string, mixed> $values
+     * @param  array<string, mixed>  $resolved
+     * @param  array<string, mixed>  $values
      */
     public static function html(array $resolved, string $token, array $values = []): string
     {
         $method = (string) $resolved['method'];
         $htmlMethod = in_array($method, ['GET', 'POST'], true) ? $method : 'POST';
-        $lines = ['<form method="' . $htmlMethod . '" action="'
-            . Escaper::html((string) $resolved['url']) . '">'];
-        if ($htmlMethod !== $method) {
-            $lines[] = '  <input type="hidden" name="_method" value="' . $method . '">';
+        $hasFile = false;
+        foreach (($resolved['fields'] ?? []) as $f) {
+            if (($f['type'] ?? '') === 'file') {
+                $hasFile = true;
+                break;
+            }
         }
-        $lines[] = '  <input type="hidden" name="' . Nyml::TOKEN_FIELD . '" value="'
-            . Escaper::html($token) . '">';
+        $enctype = $hasFile ? ' enctype="multipart/form-data"' : '';
+        $lines = ['<form method="'.$htmlMethod.'" action="'
+            .Escaper::html((string) $resolved['url']).'"'.$enctype.'>'];
+        if ($htmlMethod !== $method) {
+            $lines[] = '  <input type="hidden" name="_method" value="'.$method.'">';
+        }
+        $lines[] = '  <input type="hidden" name="'.Nyml::TOKEN_FIELD.'" value="'
+            .Escaper::html($token).'">';
         foreach ($resolved['fields'] as $field) {
             $name = Escaper::html((string) $field['name']);
             $label = Escaper::html((string) $field['label']);
             $req = ! empty($field['required']) ? ' required' : '';
-            $fid = 'field-' . $name;
-            if ($field['type'] === 'select') {
-                $lines[] = '  <label for="' . $fid . '">' . $label . '</label>';
-                $lines[] = '  <select id="' . $fid . '" name="' . $name . '"' . $req . '>';
-                // Reference compares str(values.get(name, "")).
-                $current = array_key_exists($field['name'], $values)
-                    ? Compat::pyStr($values[$field['name']]) : '';
+            $fid = 'field-'.$name;
+            $type = (string) ($field['type'] ?? 'text');
+            $help = isset($field['help']) ? '<p class="help">'.Escaper::html((string) $field['help']).'</p>' : '';
+            $attrs = '';
+            foreach (['placeholder', 'min', 'max', 'step', 'rows', 'cols', 'pattern', 'autocomplete', 'accept', 'inputmode'] as $attr) {
+                if (isset($field[$attr]) && $field[$attr] !== '') {
+                    $attrs .= ' '.$attr.'="'.Escaper::html((string) $field[$attr]).'"';
+                }
+            }
+            $current = array_key_exists($field['name'], $values)
+                ? $values[$field['name']]
+                : ($field['default'] ?? null);
+
+            if ($type === 'select') {
+                $lines[] = '  <label for="'.$fid.'">'.$label.'</label>';
+                $lines[] = '  <select id="'.$fid.'" name="'.$name.'"'.$req.$attrs.'>';
+                $currentStr = $current === null ? '' : Compat::pyStr($current);
                 foreach ($field['options'] ?? [] as $opt) {
-                    $selected = $current === (string) $opt['value'] ? ' selected' : '';
-                    $lines[] = '    <option value="' . Escaper::html((string) $opt['value']) . '"'
-                        . $selected . '>' . Escaper::html((string) $opt['label']) . '</option>';
+                    $selected = $currentStr === (string) $opt['value'] ? ' selected' : '';
+                    $lines[] = '    <option value="'.Escaper::html((string) $opt['value']).'"'.$selected.'>'.Escaper::html((string) $opt['label']).'</option>';
                 }
                 $lines[] = '  </select>';
-            } else {
-                $lines[] = '  <label for="' . $fid . '">' . $label . '</label>';
-                $refill = '';
-                if (array_key_exists($field['name'], $values)
-                    && ! in_array($field['type'], ['password', 'file'], true)) {
-                    $refill = ' value="' . Escaper::html(Compat::pyStr($values[$field['name']])) . '"';
+                if ($help) {
+                    $lines[] = '  '.$help;
                 }
-                $lines[] = '  <input id="' . $fid . '" name="' . $name . '" type="'
-                    . Escaper::html((string) $field['type']) . '"' . $refill . $req . '>';
+            } elseif ($type === 'textarea') {
+                $lines[] = '  <label for="'.$fid.'">'.$label.'</label>';
+                $value = ($current === null || $type === 'password') ? '' : Escaper::html(Compat::pyStr($current));
+                $lines[] = '  <textarea id="'.$fid.'" name="'.$name.'"'.$req.$attrs.'>'.$value.'</textarea>';
+                if ($help) {
+                    $lines[] = '  '.$help;
+                }
+            } elseif (in_array($type, ['checkbox', 'radio'], true) && ! empty($field['options'])) {
+                $lines[] = '  <fieldset>';
+                $lines[] = '    <legend>'.$label.'</legend>';
+                $selectedValues = is_array($current) ? array_map(static fn ($v) => Compat::pyStr($v), $current) : ($current === null ? [] : [Compat::pyStr($current)]);
+                foreach ($field['options'] as $i => $opt) {
+                    $oid = $fid.'-'.$i;
+                    $checked = in_array((string) $opt['value'], $selectedValues, true) ? ' checked' : '';
+                    $inputName = $type === 'checkbox' ? $name.'[]' : $name;
+                    $lines[] = '    <label for="'.$oid.'"><input id="'.$oid.'" type="'.$type.'" name="'.Escaper::html($inputName).'" value="'.Escaper::html((string) $opt['value']).'"'.$checked.'> '.Escaper::html((string) $opt['label']).'</label>';
+                }
+                $lines[] = '  </fieldset>';
+                if ($help) {
+                    $lines[] = '  '.$help;
+                }
+            } elseif ($type === 'checkbox') {
+                $checked = ! empty($current) && $current !== 'false' && $current !== '0' ? ' checked' : '';
+                $lines[] = '  <label for="'.$fid.'"><input id="'.$fid.'" name="'.$name.'" type="checkbox" value="1"'.$checked.$req.$attrs.'> '.$label.'</label>';
+                if ($help) {
+                    $lines[] = '  '.$help;
+                }
+            } elseif ($type === 'hidden') {
+                $value = $current === null ? '' : Escaper::html(Compat::pyStr($current));
+                $lines[] = '  <input id="'.$fid.'" name="'.$name.'" type="hidden" value="'.$value.'">';
+            } else {
+                $lines[] = '  <label for="'.$fid.'">'.$label.'</label>';
+                $refill = '';
+                if ($current !== null && ! in_array($type, ['password', 'file'], true)) {
+                    $refill = ' value="'.Escaper::html(Compat::pyStr($current)).'"';
+                }
+                $lines[] = '  <input id="'.$fid.'" name="'.$name.'" type="'.Escaper::html($type).'"'.$refill.$req.$attrs.'>';
+                if ($help) {
+                    $lines[] = '  '.$help;
+                }
             }
         }
-        $lines[] = '  <button type="submit">' . Escaper::html((string) $resolved['submit']) . '</button>';
+        $lines[] = '  <button type="submit">'.Escaper::html((string) $resolved['submit']).'</button>';
         $lines[] = '</form>';
 
         return implode("\n", $lines);
@@ -75,31 +124,31 @@ final class FormRenderer
      * resolved route), each field with label/type/required/options,
      * submit text, and the token field name and value.
      *
-     * @param array<string, mixed> $resolved
+     * @param  array<string, mixed>  $resolved
      */
     public static function markdown(array $resolved, string $token, ?string $baseUrl = null): string
     {
         $url = (string) $resolved['url'];
         if ($baseUrl !== null && $baseUrl !== '' && str_starts_with($url, '/')) {
-            $url = rtrim($baseUrl, '/') . $url;
+            $url = rtrim($baseUrl, '/').$url;
         }
-        $lines = ['[Action]', 'Method: ' . $resolved['method'], 'URL: ' . $url, 'Fields:'];
+        $lines = ['[Action]', 'Method: '.$resolved['method'], 'URL: '.$url, 'Fields:'];
         foreach ($resolved['fields'] as $field) {
             $req = ! empty($field['required']) ? 'required' : 'optional';
-            $line = '- ' . $field['name'] . ' (' . $field['type'] . ', ' . $req . '): '
-                . Escaper::escapeValue((string) $field['label']);
+            $line = '- '.$field['name'].' ('.$field['type'].', '.$req.'): '
+                .Escaper::escapeValue((string) $field['label']);
             if (! empty($field['options'])) {
                 $opts = [];
                 foreach ($field['options'] as $opt) {
-                    $opts[] = $opt['value'] . '=' . Escaper::escapeValue((string) $opt['label']);
+                    $opts[] = $opt['value'].'='.Escaper::escapeValue((string) $opt['label']);
                 }
-                $line .= '; options: ' . implode(', ', $opts);
+                $line .= '; options: '.implode(', ', $opts);
             }
             $lines[] = $line;
         }
-        $lines[] = 'Submit: ' . Escaper::escapeValue((string) $resolved['submit']);
-        $lines[] = 'Token field: ' . Nyml::TOKEN_FIELD;
-        $lines[] = 'Token: ' . $token;
+        $lines[] = 'Submit: '.Escaper::escapeValue((string) $resolved['submit']);
+        $lines[] = 'Token field: '.Nyml::TOKEN_FIELD;
+        $lines[] = 'Token: '.$token;
         $lines[] = '[/Action]';
 
         return implode("\n", $lines);

@@ -31,13 +31,11 @@ final class HumanProps
 {
     private const SENTINEL = "\x00%d\x00";
 
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     /**
-     * @param array<string, mixed> $data
-     * @param array{routes?: array<string, string>|callable|null, strict?: bool, filename?: ?string, default_ttl?: ?int} $options
+     * @param  array<string, mixed>  $data
+     * @param  array{routes?: array<string, string>|callable|null, strict?: bool, filename?: ?string, default_ttl?: ?int}  $options
      * @return array{strings: array<string, string|list<array{text: string, href?: string}>>,
      *               lists: array<string, array<string, mixed>>,
      *               forms: array<string, array<string, mixed>>}
@@ -63,19 +61,66 @@ final class HumanProps
             $filename,
         );
 
+        $isTruthy = static function (mixed $value): bool {
+            if (is_bool($value)) {
+                return $value;
+            }
+            if ($value === null || $value === '' || $value === [] || $value === 0 || $value === '0') {
+                return false;
+            }
+
+            return true;
+        };
+        $resolveCond = static function (string $expr, array $data) use ($filename): mixed {
+            $expr = trim($expr);
+            if (str_starts_with($expr, ':')) {
+                $path = substr($expr, 1);
+                $val = TextRenderer::resolve($path, [$data], null, false, $filename);
+
+                return $val;
+            }
+            $lower = strtolower($expr);
+
+            return match ($lower) {
+                'true','1','yes','on' => true, 'false','0','no','off','null','~','' => false, default => $expr
+            };
+        };
+        $visible = static function (Node $child) use ($isTruthy, $resolveCond, $data): bool {
+            if ($child->has('when')) {
+                $when = $child->get('when');
+                $v = $when?->isLeaf() ? $resolveCond((string) $when->value, $data) : true;
+                if (! $isTruthy($v)) {
+                    return false;
+                }
+            }
+            if ($child->has('unless')) {
+                $unless = $child->get('unless');
+                $v = $unless?->isLeaf() ? $resolveCond((string) $unless->value, $data) : false;
+                if ($isTruthy($v)) {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
         $walk = static function (Node $node, string $prefix, ?string $owner) use (
-            &$walk, &$strings, &$lists, &$forms, $plain, $data, $routes, $strict, $filename, $options,
+            &$walk, &$strings, &$lists, &$forms, $plain, $data, $routes, $strict, $filename, $options, $visible
         ): void {
             // Audience blocks are transparent to key paths and file
             // position: human_only: content is included in place,
             // agent_only: is left out of human props entirely (text,
             // lists, and forms alike).
             foreach ($node->children as $key => $child) {
-                if ($key === 'agent_only') {
+                if ($key === 'agent_only' || $key === 'when' || $key === 'unless') {
                     continue;
                 }
                 if ($key === 'human_only') {
                     $walk($child, $prefix, $owner);
+
+                    continue;
+                }
+                if (! $visible($child)) {
                     continue;
                 }
                 $path = $prefix !== '' ? "{$prefix}.{$key}" : $key;
@@ -106,7 +151,8 @@ final class HumanProps
                         'agent' => $resolved['agent'],
                     ];
                 } elseif ($child->has('each')) {
-                    $items = self::items($data[$key] ?? null);
+                    $source = $data[$key] ?? null;
+                    $items = self::items($source);
                     $entry = [];
                     if ($child->has('heading')) {
                         $entry['heading'] = $plain($child->get('heading'));
@@ -118,6 +164,10 @@ final class HumanProps
                     );
                     if ($items === [] && $child->has('empty')) {
                         $entry['empty'] = $plain($child->get('empty'));
+                    }
+                    $pagination = self::pagination($source);
+                    if ($pagination !== null || $child->has('pagination')) {
+                        $entry['pagination'] = self::paginationProps($child->get('pagination'), $pagination, $data, $strict, $filename, $plain);
                     }
                     $lists[$key] = $entry;
                 } else {
@@ -140,8 +190,8 @@ final class HumanProps
      *
      * Options: item, strict, filename.
      *
-     * @param array<string, mixed> $data
-     * @param array{item?: mixed, strict?: bool, filename?: ?string} $options
+     * @param  array<string, mixed>  $data
+     * @param  array{item?: mixed, strict?: bool, filename?: ?string}  $options
      * @return string|list<array{text: string, href?: string}>
      */
     public static function text(Node $tree, string $dottedKey, array $data, array $options = []): string|array
@@ -169,7 +219,7 @@ final class HumanProps
      * markdown is parsed first; data values are sentinel-protected while
      * markers are stripped, then restored literally.
      *
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      * @return string|list<array{text: string, href?: string}>
      */
     public static function plainValue(
@@ -188,7 +238,7 @@ final class HumanProps
             $pre = $m['pre'] ?? '';
             // Render just this placeholder, unescaped, via TextRenderer on
             // a synthetic string so formatter/strict rules stay identical.
-            $rendered = substr(TextRenderer::render(' ' . substr($m[0], strlen($pre)), $data, [
+            $rendered = substr(TextRenderer::render(' '.substr($m[0], strlen($pre)), $data, [
                 'item' => $item,
                 'strict' => $strict,
                 'line' => $line,
@@ -197,7 +247,7 @@ final class HumanProps
             ]), 1);
             $values[] = $rendered;
 
-            return $pre . sprintf(self::SENTINEL, count($values) - 1);
+            return $pre.sprintf(self::SENTINEL, count($values) - 1);
         };
 
         $protectedLines = [];
@@ -285,8 +335,8 @@ final class HumanProps
     }
 
     /**
-     * @param array<string, mixed> $field resolved field
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $field  resolved field
+     * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     private static function humanField(array $field, array $data, bool $strict, ?string $filename): array
@@ -297,6 +347,11 @@ final class HumanProps
             'type' => $field['type'],
             'required' => $field['required'],
         ];
+        foreach (['placeholder', 'default', 'help', 'min', 'max', 'step', 'rows', 'cols', 'pattern', 'autocomplete', 'accept', 'inputmode'] as $attr) {
+            if (isset($field[$attr])) {
+                $out[$attr] = $field[$attr];
+            }
+        }
         if (isset($field['options'])) {
             $out['options'] = array_map(
                 static fn (array $opt): array => [
@@ -319,13 +374,73 @@ final class HumanProps
      */
     public static function items(mixed $value): array
     {
-        if ($value instanceof Traversable) {
+        if ($value instanceof Traversable && ! is_array($value)) {
             $value = iterator_to_array($value);
         }
-        if (! is_array($value) || $value === []) {
-            return [];
+        if (is_array($value)) {
+            if (isset($value['items']) && is_array($value['items']) && self::looksLikePaginator($value)) {
+                return array_values($value['items']);
+            }
+            if (isset($value['data']) && is_array($value['data']) && self::looksLikePaginator($value)) {
+                return array_values($value['data']);
+            }
+            if ($value === []) {
+                return [];
+            }
+            // plain list/map: if associative paginator-like, don't treat as rows
+            if (self::looksLikePaginator($value)) {
+                return [];
+            }
+
+            return array_values($value);
         }
 
-        return array_values($value);
+        return [];
+    }
+
+    private static function paginationProps(?Node $node, ?array $pagination, array $data, bool $strict, ?string $filename, callable $plain): array
+    {
+        $out = is_array($pagination) ? $pagination : [];
+        if (! $node instanceof Node) {
+            return $out;
+        }
+        foreach ($node->children as $key => $child) {
+            if ($child->isLeaf()) {
+                $out[$key] = self::plainValue((string) $child->value, $data, ['pagination' => $out], $strict, $child->line, $filename);
+            }
+        }
+
+        return $out;
+    }
+
+    public static function pagination(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+        if (isset($value['pagination']) && is_array($value['pagination'])) {
+            return $value['pagination'];
+        }
+        if (isset($value['meta']) && is_array($value['meta']) && (isset($value['data']) || isset($value['links']))) {
+            $meta = $value['meta'];
+
+            return [
+                'current_page' => $meta['current_page'] ?? null,
+                'last_page' => $meta['last_page'] ?? null,
+                'per_page' => $meta['per_page'] ?? null,
+                'total' => $meta['total'] ?? null,
+                'from' => $meta['from'] ?? null,
+                'to' => $meta['to'] ?? null,
+                'prev_url' => $value['links']['prev'] ?? null,
+                'next_url' => $value['links']['next'] ?? null,
+            ];
+        }
+
+        return null;
+    }
+
+    private static function looksLikePaginator(array $value): bool
+    {
+        return isset($value['pagination']) || (isset($value['data']) && (isset($value['links']) || isset($value['meta']) || isset($value['current_page'])));
     }
 }

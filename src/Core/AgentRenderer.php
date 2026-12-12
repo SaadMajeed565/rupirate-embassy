@@ -85,9 +85,43 @@ class AgentRenderer
             }
         };
 
+        $isTruthy = static function (mixed $value): bool {
+            if (is_bool($value)) {
+                return $value;
+            }
+            if ($value === null || $value === '' || $value === [] || $value === 0 || $value === '0') {
+                return false;
+            }
+
+            return true;
+        };
+        $resolveCond = static function (string $expr) use ($data, $filename): mixed {
+            $expr = trim($expr);
+            if (str_starts_with($expr, ':')) {
+                return TextRenderer::resolve(substr($expr, 1), [$data], null, false, $filename);
+            }
+            $lower = strtolower($expr);
+
+            return match ($lower) {
+                'true','1','yes','on' => true, 'false','0','no','off','null','~','' => false, default => $expr
+            };
+        };
+        $visible = static function (Node $child) use ($isTruthy, $resolveCond): bool {
+            $when = $child->get('when');
+            if ($when instanceof Node && $when->isLeaf() && ! $isTruthy($resolveCond((string) $when->value))) {
+                return false;
+            }
+            $unless = $child->get('unless');
+            if ($unless instanceof Node && $unless->isLeaf() && $isTruthy($resolveCond((string) $unless->value))) {
+                return false;
+            }
+
+            return true;
+        };
+
         $walk = function (Node $node) use (
             &$walk, &$blocks, $emitText, $data, $strict, $filename, $format,
-            $secret, $routes, $baseUrl, $tokenTtl, $opts,
+            $secret, $routes, $baseUrl, $tokenTtl, $opts, $visible,
         ): void {
             // Audience blocks render in file position: agent_only:
             // content is included in place, human_only: is left out of
@@ -95,12 +129,15 @@ class AgentRenderer
             // form inside agent_only: still needs agent: true
             // (default-deny unchanged).
             foreach ($node->children as $key => $child) {
-                if ($key === 'human_only') {
+                if ($key === 'human_only' || $key === 'when' || $key === 'unless') {
                     continue;
                 }
                 if ($key === 'agent_only') {
                     $walk($child);
 
+                    continue;
+                }
+                if (! $visible($child)) {
                     continue;
                 }
                 if ($child->isLeaf()) {
@@ -147,7 +184,8 @@ class AgentRenderer
                         $heading = $child->get('heading');
                         $emitText((string) $heading->value, $heading->line);
                     }
-                    $items = HumanProps::items($data[$key] ?? null);
+                    $source = $data[$key] ?? null;
+                    $items = HumanProps::items($source);
                     $eachNode = $child->get('each');
                     if ($items !== []) {
                         $renderedItems = array_map(
@@ -171,6 +209,41 @@ class AgentRenderer
                     } elseif ($child->has('empty')) {
                         $empty = $child->get('empty');
                         $emitText((string) $empty->value, $empty->line);
+                    }
+                    $pagination = HumanProps::pagination($source);
+                    $pNode = $child->get('pagination');
+                    if (($pagination !== null || $pNode instanceof Node) && $pNode instanceof Node) {
+                        foreach ($pNode->children as $pKey => $pChild) {
+                            if ($pChild instanceof Node && $pChild->isLeaf()) {
+                                $lineValue = TextRenderer::render((string) $pChild->value, $data, [
+                                    'item' => ['pagination' => $pagination ?? []],
+                                    'strict' => $strict,
+                                    'line' => $pChild->line,
+                                    'filename' => $filename,
+                                ]);
+                                if ($format === 'html') {
+                                    array_push($blocks, ...self::textToHtml($lineValue));
+                                } else {
+                                    $blocks[] = $lineValue;
+                                }
+                            }
+                        }
+                    } elseif (is_array($pagination)) {
+                        $parts = [];
+                        if (! empty($pagination['prev_url'])) {
+                            $parts[] = '[Previous]('.$pagination['prev_url'].')';
+                        }
+                        if (! empty($pagination['next_url'])) {
+                            $parts[] = '[Next]('.$pagination['next_url'].')';
+                        }
+                        if ($parts !== []) {
+                            $lineValue = implode(' | ', $parts);
+                            if ($format === 'html') {
+                                array_push($blocks, ...self::textToHtml($lineValue));
+                            } else {
+                                $blocks[] = $lineValue;
+                            }
+                        }
                     }
                 } else {
                     $walk($child);

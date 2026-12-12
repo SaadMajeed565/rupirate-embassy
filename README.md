@@ -249,10 +249,9 @@ Also in config: `components` (page → Inertia component overrides) and
 - Placeholders are Laravel-lang style: `:customer.name`, `:amount|number`,
   `:created|date(d M Y)`, `::status` for a literal. Formatters are a fixed
   set: `number`, `money`, `date`, `upper`, `title`, `raw`.
-- `each:` lists (block name = data key, optional `heading:`/`empty:`),
-  `form:` blocks (route **name** only, never a literal path),
-  `human_only:`/`agent_only:` audience blocks. No `when:` — the controller
-  decides which data exists.
+- `each:` lists (block name = data key, optional `heading:`/`empty:`/`pagination:`). Paginators/collections are normalized automatically.
+  `form:` blocks (route **name** only, never a literal path), with rich field types (`text/number/select/textarea/checkbox/radio/hidden/file/...`) and attrs.
+  `human_only:`/`agent_only:` audience blocks. Optional `when:` / `unless:` for declarative visibility.
 - Full spec: NYML v0.3 (`SPEC-v0.3.md` in the nyml spec workspace).
   This package passes the shared golden files byte for byte.
 
@@ -279,12 +278,11 @@ vendor/bin/phpunit --testsuite=Feature
 - Agent form token field is `_embassy_token`.
 - Human Inertia payload is exposed as `embassy`.
 
-## Known gaps (v0.3.x)
+## Known gaps
 
 - `llms.txt` / robots generation not included yet.
 - 409 check-result URL is global config, not per-route yet.
-- Editor grammar for `.nyml` exists in the spec workspace, not yet published as a VS Code extension.
-- Rust crate (Rupirate) comes later, against the same golden files.
+- NYML spec package/editor publishing is still separate from this PHP package.
 
 ## License
 

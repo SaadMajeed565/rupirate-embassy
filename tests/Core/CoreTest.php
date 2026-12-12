@@ -161,6 +161,44 @@ class CoreTest extends TestCase
         $this->assertSame('(page-level), page-level!', $this->render('(:status), :status!', $this->data()));
     }
 
+    public function test_default_count_bool_and_indexed_paths(): void
+    {
+        $this->assertSame('Hello Guest', $this->render('Hello :name|default(Guest)', [], ['strict' => false]));
+        $this->assertSame('2', $this->render(':items|count', ['items' => ['a', 'b']]));
+        $this->assertSame('true', $this->render(':ok|bool', ['ok' => true]));
+        $this->assertSame('false', $this->render(':ok|bool', ['ok' => false]));
+        $this->assertSame('A', $this->render(':items.0.name', ['items' => [['name' => 'A']]]));
+    }
+
+    public function test_when_unless_and_pagination_rendering(): void
+    {
+        $src = <<<'NYML'
+        show:
+          title: # T
+          secret:
+            when: :show_secret
+            text: Secret
+          hidden:
+            unless: :show_secret
+            text: Hidden
+          items:
+            heading: ## Items
+            each: - :name
+            empty: - none
+            pagination:
+              summary: Page :pagination.current_page of :pagination.last_page
+        NYML;
+        $tree = Parser::parse($src."\n", 't.nyml');
+        $page = $tree->children['show'];
+        $md = $this->agentRenderer()->renderMarkdown($page, [
+            'show_secret' => true,
+            'items' => ['items' => [['name' => 'A']], 'pagination' => ['current_page' => 1, 'last_page' => 3]],
+        ]);
+        $this->assertStringContainsString('Secret', $md);
+        $this->assertStringNotContainsString('Hidden', $md);
+        $this->assertStringContainsString('Page 1 of 3', $md);
+    }
+
     public function test_missing_data_strict_vs_production(): void
     {
         $this->assertNymlError(
@@ -194,9 +232,11 @@ class CoreTest extends TestCase
         $this->assertNymlError(fn () => $this->render(':a|bogus', ['a' => 1]), 'unknown formatter |bogus');
         $this->assertNymlError(fn () => $this->render(':a|number', ['a' => 'abc']), 'needs a number');
         $this->assertSame('PAID', $this->render(':a|upper', ['a' => 'paid']));
-        // Fixed formatter set; |lower does not exist.
-        $this->assertNymlError(fn () => $this->render(':a|lower', ['a' => 'PAID']), 'unknown formatter |lower');
+        $this->assertSame('paid', $this->render(':a|lower', ['a' => 'PAID']));
         $this->assertSame('Record Payment', $this->render(':a|title', ['a' => 'record payment']));
+        $this->assertSame('Guest', $this->render(':name|default(Guest)', [], ['strict' => false]));
+        $this->assertSame('2', $this->render(':items|count', ['items' => [1, 2]]));
+        $this->assertSame('true', $this->render(':ok|bool', ['ok' => 1]));
         $this->assertSame('1,500.00', $this->render(':a|money', ['a' => 1500]));
         $this->assertSame('PKR 1,500.00', $this->render(':a|money(PKR)', ['a' => 1500]));
         $this->assertSame('11 Dec 2026', $this->render(':a|date(d M Y)', ['a' => '2026-12-11']));

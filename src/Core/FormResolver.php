@@ -32,13 +32,11 @@ namespace Rupirate\Embassy\Core;
  */
 final class FormResolver
 {
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     /**
-     * @param array<string, mixed> $data
-     * @param array{routes?: array<string, string>|callable|null, strict?: bool, filename?: ?string, default_ttl?: ?int} $options
+     * @param  array<string, mixed>  $data
+     * @param  array{routes?: array<string, string>|callable|null, strict?: bool, filename?: ?string, default_ttl?: ?int}  $options
      * @return array<string, mixed>
      */
     public static function resolve(Node $formNode, array $data, array $options = []): array
@@ -58,7 +56,7 @@ final class FormResolver
             || ! preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.\-]*$/', $route)) {
             throw new NymlError(
                 'form route must be a route name (e.g. payments.store), got '
-                . Compat::pyRepr($route) . '; literal paths are not allowed',
+                .Compat::pyRepr($route).'; literal paths are not allowed',
                 $routeLine,
                 $filename,
             );
@@ -124,14 +122,14 @@ final class FormResolver
             if ($extra !== []) {
                 sort($extra, SORT_STRING);
                 throw new NymlError(
-                    "route '{$route}' got unknown params " . Compat::pyRepr($extra),
+                    "route '{$route}' got unknown params ".Compat::pyRepr($extra),
                     $routeLine,
                     $filename,
                 );
             }
             $url = (string) $template;
             foreach ($needed as $name) {
-                $url = str_replace('{' . $name . '}', Compat::quote((string) $params[$name]), $url);
+                $url = str_replace('{'.$name.'}', Compat::quote((string) $params[$name]), $url);
             }
         }
 
@@ -144,7 +142,7 @@ final class FormResolver
             $ttlString = self::scalarString($ttlRaw);
             if (! preg_match('/^\s*[+-]?\d+\s*$/', $ttlString)) {
                 throw new NymlError(
-                    'form ttl must be seconds (integer), got ' . Compat::pyRepr($ttlString),
+                    'form ttl must be seconds (integer), got '.Compat::pyRepr($ttlString),
                     $routeLine,
                     $filename,
                 );
@@ -166,13 +164,27 @@ final class FormResolver
         foreach ($fieldsPlain as $fname => $fnode) {
             $fnode = is_array($fnode) ? $fnode : [];
             $labelTemplate = self::scalarString($fnode['label'] ?? $fname);
+            $type = self::scalarString($fnode['type'] ?? 'text');
             $field = [
                 'name' => (string) $fname,
                 'label' => $plain($labelTemplate),
                 'label_template' => $labelTemplate,
-                'type' => self::scalarString($fnode['type'] ?? 'text'),
-                'required' => strtolower(self::scalarString($fnode['required'] ?? '')) === 'true',
+                'type' => $type,
+                'required' => self::boolish($fnode['required'] ?? false),
             ];
+            foreach (['placeholder', 'default', 'help', 'min', 'max', 'step', 'rows', 'cols', 'pattern', 'autocomplete', 'accept', 'inputmode'] as $attr) {
+                if (array_key_exists($attr, $fnode) && $fnode[$attr] !== null && $fnode[$attr] !== '') {
+                    $field[$attr] = self::scalarString($fnode[$attr]);
+                }
+            }
+            if (isset($field['help'])) {
+                $field['help_template'] = $field['help'];
+                $field['help'] = $plain($field['help']);
+            }
+            if (isset($field['placeholder'])) {
+                $field['placeholder_template'] = $field['placeholder'];
+                $field['placeholder'] = $plain($field['placeholder']);
+            }
             if (isset($fnode['options']) && is_array($fnode['options'])) {
                 $field['options'] = [];
                 foreach ($fnode['options'] as $value => $label) {
@@ -210,6 +222,20 @@ final class FormResolver
 
     private static function scalarString(mixed $value): string
     {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
         return is_array($value) ? Compat::pyRepr($value) : Compat::pyStr($value);
+    }
+
+    private static function boolish(mixed $value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        $v = strtolower(trim(self::scalarString($value)));
+
+        return in_array($v, ['true', '1', 'yes', 'on'], true);
     }
 }

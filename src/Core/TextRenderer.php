@@ -24,7 +24,7 @@ class TextRenderer
 {
     private const PRE = '(?P<pre>^|[\s(\[{#"\'>=/])';
 
-    private const NAME = '(?P<name>[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*)';
+    private const NAME = '(?P<name>[a-z_][a-z0-9_]*(?:\.(?:[a-z0-9_]+|[0-9]+))*)';
 
     private const FMT = '[a-z_]+(?:\([^():]*\))?';
 
@@ -88,10 +88,17 @@ class TextRenderer
                     $pre = $m['pre'] ?? '';
                     $path = $m['name'];
                     $formatters = Formatters::parseChain($m['formatters'] ?? '', $path, $curLine, $filename);
-                    $value = self::resolve($path, $scopes, $curLine, $strict, $filename);
+                    $hasDefault = false;
+                    foreach ($formatters as [$fname]) {
+                        if ($fname === 'default') {
+                            $hasDefault = true;
+                            break;
+                        }
+                    }
+                    $value = self::resolve($path, $scopes, $curLine, $strict && ! $hasDefault, $filename);
 
                     $first = explode('.', $path)[0];
-                    if ($value === null && ! $strict
+                    if ($value === null && ! $strict && ! $hasDefault
                         && ! Compat::scopeHas($data, $first)
                         && ! ($item !== null && Compat::scopeHas($item, $first))) {
                         return $pre; // production: render empty, never leak ':status'

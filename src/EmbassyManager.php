@@ -5,6 +5,9 @@ namespace Rupirate\Embassy;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\JsonResponse;
@@ -424,10 +427,13 @@ class EmbassyManager
             ?: $request->getSchemeAndHttpHost();
     }
 
-    /** Models/collections/Arrayable -> plain arrays for the core. */
+    /** Models/collections/paginators/Arrayable -> plain arrays for the core. */
     private function normalizeData(array $data): array
     {
         $normalize = function ($value) use (&$normalize) {
+            if ($value instanceof Paginator || $value instanceof CursorPaginator) {
+                return $this->normalizePaginator($value, $normalize);
+            }
             if ($value instanceof Arrayable) {
                 $value = $value->toArray();
             }
@@ -442,5 +448,30 @@ class EmbassyManager
         };
 
         return array_map($normalize, $data);
+    }
+
+    private function normalizePaginator(mixed $paginator, callable $normalize): array
+    {
+        $items = method_exists($paginator, 'items') ? $paginator->items() : [];
+        $items = array_map($normalize, is_array($items) ? $items : iterator_to_array($items));
+
+        $out = [
+            'items' => array_values($items),
+            'pagination' => [
+                'current_page' => method_exists($paginator, 'currentPage') ? $paginator->currentPage() : null,
+                'per_page' => method_exists($paginator, 'perPage') ? $paginator->perPage() : null,
+                'next_url' => method_exists($paginator, 'nextPageUrl') ? $paginator->nextPageUrl() : null,
+                'prev_url' => method_exists($paginator, 'previousPageUrl') ? $paginator->previousPageUrl() : null,
+            ],
+        ];
+
+        if ($paginator instanceof LengthAwarePaginator) {
+            $out['pagination']['total'] = $paginator->total();
+            $out['pagination']['last_page'] = $paginator->lastPage();
+            $out['pagination']['from'] = $paginator->firstItem();
+            $out['pagination']['to'] = $paginator->lastItem();
+        }
+
+        return $out;
     }
 }
