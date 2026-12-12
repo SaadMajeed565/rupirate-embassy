@@ -27,3 +27,7 @@ jobs:
 
       - name: Run tests
         run: vendor/bin/phpunit
+
+      - name: Validate composer.json
+        if: matrix.dependency-version == 'prefer-stable' && matrix.php == '8.4'
+        run: composer validate --strict

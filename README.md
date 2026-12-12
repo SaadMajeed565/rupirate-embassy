@@ -113,7 +113,7 @@ Set default human fallback in config/env (one default): `EMBASSY_HUMAN_ADAPTER=i
 
 - PHP 8.2+
 - Laravel 11, 12, or 13
-- Inertia (`inertiajs/inertia-laravel` ^1.0|^2.0) for the human side
+- `inertiajs/inertia-laravel` ^1.0|^2.0 only when using the `inertia` channel
 - A shared cache store with atomic add semantics in production
   (redis / memcached / database) for one-time token claims.
   file/array drivers are a production config error (fails fast in production).

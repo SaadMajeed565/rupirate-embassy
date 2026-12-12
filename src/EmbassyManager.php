@@ -168,9 +168,10 @@ class EmbassyManager
         $payload = array_merge($data, ['embassy' => $embassyProps]);
 
         return match ($type) {
-            'inertia' => Inertia::render(is_string($value) && $value !== '' ? $value : $this->componentFor($key), $payload),
+            'inertia' => $this->inertiaResponse(is_string($value) && $value !== '' ? $value : $this->componentFor($key), $payload),
             'blade' => view((string) $value, $payload),
             'livewire' => $this->livewireResponse((string) $value, $payload),
+            'json' => $this->jsonResponse($value, $data, $embassyProps, $request),
             'html' => is_callable($value) ? $value($data, $embassyProps, $request) : response((string) $value),
             default => throw new EmbassyConfigException("Unsupported human channel '{$type}'."),
         };
@@ -184,6 +185,17 @@ class EmbassyManager
         }
 
         return view($value, $payload);
+    }
+
+    private function inertiaResponse(string $component, array $payload): mixed
+    {
+        if (! class_exists(Inertia::class)) {
+            throw new EmbassyConfigException(
+                'The inertia channel requires inertiajs/inertia-laravel. Install it or use blade/json/html/livewire.'
+            );
+        }
+
+        return Inertia::render($component, $payload);
     }
 
     private function jsonResponse(mixed $handler, array $data, array $embassyProps, Request $request): mixed
