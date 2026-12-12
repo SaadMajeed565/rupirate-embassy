@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 — 2026-12-12
+
+### Added
+- `embassy.page` middleware for middleware-only negotiation (controllers return data; middleware returns agent NYML / JSON / human channel).
+
+### Fixed
+- JSON client detection for API requests (`expectsJson()` fallback) and Inertia/JSON channel selection.
+- `inertiajs/inertia-laravel` is now only required when using the `inertia` channel (`suggest`/`require-dev`).
+
 ## 0.4.0 — 2026-12-12
 
 ### Added
