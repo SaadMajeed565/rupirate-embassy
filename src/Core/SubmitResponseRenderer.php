@@ -7,7 +7,7 @@ namespace Rupirate\Embassy\Core;
 /**
  * Submit responses (reference render_submit_response, v0.3).
  *
- * A request carrying _negotiate_token gets an agent response — markdown
+ * A request carrying _embassy_token gets an agent response — markdown
  * iff Accept includes text/markdown with q > 0, otherwise HTML — and
  * never a redirect. Every response containing a token or private data
  * sends Cache-Control: private, no-store and Vary: Accept, Cookie.
@@ -21,7 +21,7 @@ namespace Rupirate\Embassy\Core;
  *
  * Previous input and messages are escaped as untrusted data and carry
  * the untrusted-data notice. Never echoed: password, file,
- * _negotiate_token, _token, OTP/code, card fields, secrets — plus any
+ * _embassy_token, _token, OTP/code, card fields, secrets — plus any
  * field defined type: password|file. Array/multi-value previous input
  * is comma-joined. HTML refills fields; password/file never refilled.
  *
@@ -52,14 +52,14 @@ final class SubmitResponseRenderer
         'password', 'password_confirmation', 'current_password', 'file',
         Nyml::TOKEN_FIELD, '_token', '_method', 'otp', 'code', 'verification_code',
         'card_number', 'card', 'cvc', 'cvv', 'expiry', 'secret', 'token',
+        'api_key', 'apikey', 'access_token', 'refresh_token', 'pin', 'iban', 'ssn',
+        'social_security_number', 'auth_code', 'one_time_password',
     ];
 
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     /**
-     * @param array<string, mixed> $opts see class docblock
+     * @param  array<string, mixed>  $opts  see class docblock
      * @return array{status: int, content_type: string, body: string, headers: array<string, string>}
      */
     public static function render(array $opts): array
@@ -107,7 +107,7 @@ final class SubmitResponseRenderer
             'Content-Type' => $contentType,
         ];
         $prev = self::previousInput(is_array($previousInput) ? $previousInput : null, $form);
-        $noticeHtml = '<p data-negotiate-notice="untrusted-data">' . Nyml::UNTRUSTED_NOTICE . '</p>';
+        $noticeHtml = '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>';
 
         if ($outcome === 'success') {
             $status = 200;
@@ -116,15 +116,15 @@ final class SubmitResponseRenderer
                 $headers['Location'] = (string) $location;
             }
             if ($fmt === 'markdown') {
-                $body = Nyml::UNTRUSTED_NOTICE . "\n\n" . Escaper::escapeValue($message) . "\n";
+                $body = Nyml::UNTRUSTED_NOTICE."\n\n".Escaper::escapeValue($message)."\n";
                 if ($location) {
-                    $body .= "\nNext: [Continue](" . SafeUrl::sanitize($location) . ")\n";
+                    $body .= "\nNext: [Continue](".SafeUrl::sanitize($location).")\n";
                 }
             } else {
-                $body = $noticeHtml . "\n<p>" . Escaper::html($message) . "</p>\n";
+                $body = $noticeHtml."\n<p>".Escaper::html($message)."</p>\n";
                 if ($location) {
-                    $body .= '<p>Next: <a href="' . Escaper::html(SafeUrl::sanitize($location))
-                        . '">Continue</a></p>' . "\n";
+                    $body .= '<p>Next: <a href="'.Escaper::html(SafeUrl::sanitize($location))
+                        .'">Continue</a></p>'."\n";
                 }
             }
         } elseif ($outcome === 'validation') {
@@ -142,14 +142,14 @@ final class SubmitResponseRenderer
             if ($fmt === 'markdown') {
                 $lines = [Nyml::UNTRUSTED_NOTICE, '', '## Submission failed', ''];
                 foreach ($errItems as [$field, $message]) {
-                    $lines[] = '- ' . Escaper::escapeValue($field) . ': ' . Escaper::escapeValue($message);
+                    $lines[] = '- '.Escaper::escapeValue($field).': '.Escaper::escapeValue($message);
                 }
                 if ($prev !== []) {
                     $lines[] = '';
                     $lines[] = 'Previous input:';
                     foreach ($prev as $key => $value) {
-                        $lines[] = '- ' . Escaper::escapeValue((string) $key)
-                            . ': ' . Escaper::escapeValue($value);
+                        $lines[] = '- '.Escaper::escapeValue((string) $key)
+                            .': '.Escaper::escapeValue($value);
                     }
                 }
                 if ($form !== null && $freshToken) {
@@ -160,45 +160,45 @@ final class SubmitResponseRenderer
                         $baseUrl !== null ? (string) $baseUrl : null,
                     );
                 }
-                $body = implode("\n", $lines) . "\n";
+                $body = implode("\n", $lines)."\n";
             } else {
                 $lines = [$noticeHtml, '<h2>Submission failed</h2>', '<ul>'];
                 foreach ($errItems as [$field, $message]) {
-                    $lines[] = '  <li>' . Escaper::html($field) . ': ' . Escaper::html($message) . '</li>';
+                    $lines[] = '  <li>'.Escaper::html($field).': '.Escaper::html($message).'</li>';
                 }
                 $lines[] = '</ul>';
                 if ($form !== null && $freshToken) {
                     $lines[] = FormRenderer::html($form, (string) $freshToken, $prev);
                 }
-                $body = implode("\n", $lines) . "\n";
+                $body = implode("\n", $lines)."\n";
             }
         } elseif ($outcome === 'invalid') {
             $status = 403;
             $message = 'This form link is invalid or has expired. Reload the page and try again.';
             $body = $fmt === 'markdown'
-                ? $message . "\n"
-                : '<p>' . Escaper::html($message) . "</p>\n";
+                ? $message."\n"
+                : '<p>'.Escaper::html($message)."</p>\n";
         } elseif ($outcome === 'reused') {
             $status = 409;
             $message = 'This form was already submitted. Check the result before trying again.';
             if ($fmt === 'markdown') {
-                $body = $message . "\n";
+                $body = $message."\n";
                 if ($checkUrl) {
-                    $body .= "\nCheck the result: [View result](" . SafeUrl::sanitize($checkUrl) . ")\n";
+                    $body .= "\nCheck the result: [View result](".SafeUrl::sanitize($checkUrl).")\n";
                 }
             } else {
-                $body = '<p>' . Escaper::html($message) . "</p>\n";
+                $body = '<p>'.Escaper::html($message)."</p>\n";
                 if ($checkUrl) {
                     $body .= '<p>Check the result: <a href="'
-                        . Escaper::html(SafeUrl::sanitize($checkUrl))
-                        . '">View result</a></p>' . "\n";
+                        .Escaper::html(SafeUrl::sanitize($checkUrl))
+                        .'">View result</a></p>'."\n";
                 }
             }
             if ($checkUrl) {
                 $headers['Location'] = (string) $checkUrl;
             }
         } else {
-            throw new NymlError('unknown submit outcome ' . Compat::pyRepr($outcome));
+            throw new NymlError('unknown submit outcome '.Compat::pyRepr($outcome));
         }
 
         return [
@@ -214,26 +214,35 @@ final class SubmitResponseRenderer
      * are never echoed. Values are returned raw; callers escape per
      * format.
      *
-     * @param array<string, mixed>|null $previous
-     * @param array<string, mixed>|null $form resolved form
+     * @param  array<string, mixed>|null  $previous
+     * @param  array<string, mixed>|null  $form  resolved form
      * @return array<string, string>
      */
     public static function previousInput(?array $previous, ?array $form = null): array
     {
         $denied = self::PREVIOUS_INPUT_DENY;
+        $allowed = null;
         if ($form !== null) {
+            $allowed = [];
             foreach ($form['fields'] ?? [] as $field) {
+                $name = (string) ($field['name'] ?? '');
+                if ($name !== '') {
+                    $allowed[strtolower($name)] = true;
+                }
                 if (in_array($field['type'] ?? null, ['password', 'file'], true)) {
-                    // Lower-cased so a field named e.g. "Pin" is denied
-                    // for previous input key "pin" too (the reference
-                    // compares lower-cased keys against the raw name).
-                    $denied[] = strtolower((string) $field['name']);
+                    $denied[] = strtolower($name);
                 }
             }
         }
+
         $out = [];
         foreach (($previous ?? []) as $key => $value) {
-            if (in_array(strtolower((string) $key), $denied, true)) {
+            $lower = strtolower((string) $key);
+            if (in_array($lower, $denied, true)) {
+                continue;
+            }
+            // When form schema is known, echo only declared fields.
+            if ($allowed !== null && ! isset($allowed[$lower])) {
                 continue;
             }
             if (is_array($value)) {
@@ -253,7 +262,7 @@ final class SubmitResponseRenderer
     }
 
     /**
-     * @param array<string, mixed> $opts
+     * @param  array<string, mixed>  $opts
      * @return array<string, mixed>|null resolved form
      */
     private static function resolveFormOption(array $opts): ?array

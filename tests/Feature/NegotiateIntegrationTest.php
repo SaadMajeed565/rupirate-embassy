@@ -6,17 +6,20 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use Inertia\ServiceProvider;
 use Orchestra\Testbench\TestCase;
+use Rupirate\Embassy\Claim\CacheClaimStore;
 use Rupirate\Embassy\Core\ActionToken;
+use Rupirate\Embassy\EmbassyServiceProvider;
+use Rupirate\Embassy\Exceptions\EmbassyConfigException;
 use Rupirate\Embassy\Facades\Negotiate;
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
-use Rupirate\Embassy\EmbassyServiceProvider;
 
 class NegotiateIntegrationTest extends TestCase
 {
     protected function getPackageProviders($app): array
     {
-        return [\Inertia\ServiceProvider::class, EmbassyServiceProvider::class];
+        return [ServiceProvider::class, EmbassyServiceProvider::class];
     }
 
     protected function getPackageAliases($app): array
@@ -26,13 +29,13 @@ class NegotiateIntegrationTest extends TestCase
 
     protected function defineEnvironment($app): void
     {
-        $app['config']->set('app.key', 'base64:' . base64_encode(random_bytes(32)));
-        $app['config']->set('embassy.path', __DIR__ . '/../fixtures/negotiate');
+        $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
+        $app['config']->set('embassy.path', __DIR__.'/../fixtures/embassy');
         $app['config']->set('embassy.secret', 'test-secret');
         $app['config']->set('embassy.base_url', 'https://example.test');
         $app['config']->set('cache.default', 'array');
         $app['config']->set('session.driver', 'array');
-        $app['config']->set('view.paths', [__DIR__ . '/../fixtures/views']);
+        $app['config']->set('view.paths', [__DIR__.'/../fixtures/views']);
         Inertia::setRootView('app');
     }
 
@@ -63,7 +66,7 @@ class NegotiateIntegrationTest extends TestCase
                     'method' => ['required', 'in:cash,bank'],
                 ]);
 
-                return redirect('/customers/' . $customer)
+                return redirect('/customers/'.$customer)
                     ->with('success', 'Payment recorded.');
             })->name('payments.store')
                 ->middleware('embassy.token:customers.show,payment');
@@ -81,7 +84,7 @@ class NegotiateIntegrationTest extends TestCase
         $this->assertSame('Customer: Ahmed', $page['props']['embassy']['strings']['title']);
         $this->assertSame('Ahmed', $page['props']['customer']['name']); // raw data alongside
         $this->assertArrayHasKey('payment', $page['props']['embassy']['forms']);
-        $this->assertStringNotContainsString('_negotiate_token', $response->getContent());
+        $this->assertStringNotContainsString('_embassy_token', $response->getContent());
     }
 
     public function test_ai_user_agent_gets_agent_html_with_token_form(): void
@@ -95,7 +98,7 @@ class NegotiateIntegrationTest extends TestCase
         $this->assertStringContainsString('no-store', $cacheControl);
         $response->assertSee('To record a payment, use the action below', false);
         $response->assertDontSee('Click a row', false);
-        $response->assertSee('name="_negotiate_token"', false);
+        $response->assertSee('name="_embassy_token"', false);
         $response->assertSee('<form method="POST" action="/customers/42/payments">', false);
     }
 
@@ -107,7 +110,7 @@ class NegotiateIntegrationTest extends TestCase
         $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
         $response->assertSee('[Action]', false);
         $response->assertSee('URL: https://example.test/customers/42/payments', false);
-        $response->assertSee('Token field: _negotiate_token', false);
+        $response->assertSee('Token field: _embassy_token', false);
     }
 
     public function test_md_suffix_reaches_same_controller_as_markdown(): void
@@ -123,7 +126,7 @@ class NegotiateIntegrationTest extends TestCase
     private function agentToken(): array
     {
         $response = $this->withHeaders(['User-Agent' => 'ClaudeBot'])->get('/customers/42');
-        preg_match('/name="_negotiate_token" value="([^"]+)"/', $response->getContent(), $m);
+        preg_match('/name="_embassy_token" value="([^"]+)"/', $response->getContent(), $m);
         $this->assertNotEmpty($m[1] ?? null, 'agent page should carry a token');
         foreach ($response->headers->getCookies() as $cookie) {
             if (str_contains($cookie->getName(), 'session')) {
@@ -145,10 +148,10 @@ class NegotiateIntegrationTest extends TestCase
         [$token, $cookieName, $cookieValue] = $this->agentToken();
 
         $response = $this->postAsAgent('/customers/42/payments', [
-                '_negotiate_token' => $token,
-                'amount' => '1500',
-                'method' => 'cash',
-            ], [$cookieName, $cookieValue]);
+            '_embassy_token' => $token,
+            'amount' => '1500',
+            'method' => 'cash',
+        ], [$cookieName, $cookieValue]);
 
         $response->assertStatus(200);
         $response->assertHeader('Location', 'http://localhost/customers/42');
@@ -161,11 +164,11 @@ class NegotiateIntegrationTest extends TestCase
         [$token, $cookieName, $cookieValue] = $this->agentToken();
 
         $response = $this->postAsAgent('/customers/42/payments', [
-                '_negotiate_token' => $token,
-                'amount' => 'abc',
-                'method' => 'cash',
-                'password' => 'secret123',
-            ], [$cookieName, $cookieValue]);
+            '_embassy_token' => $token,
+            'amount' => 'abc',
+            'method' => 'cash',
+            'password' => 'secret123',
+        ], [$cookieName, $cookieValue]);
 
         $response->assertStatus(422);
         $response->assertSee('## Submission failed', false);
@@ -178,18 +181,18 @@ class NegotiateIntegrationTest extends TestCase
 
         // Old token is consumed even though validation failed.
         $replay = $this->postAsAgent('/customers/42/payments', [
-                '_negotiate_token' => $token,
-                'amount' => '1500',
-                'method' => 'cash',
-            ], [$cookieName, $cookieValue]);
+            '_embassy_token' => $token,
+            'amount' => '1500',
+            'method' => 'cash',
+        ], [$cookieName, $cookieValue]);
         $replay->assertStatus(409);
 
         // Fresh token works.
         $retry = $this->postAsAgent('/customers/42/payments', [
-                '_negotiate_token' => $fresh,
-                'amount' => '1500',
-                'method' => 'cash',
-            ], [$cookieName, $cookieValue]);
+            '_embassy_token' => $fresh,
+            'amount' => '1500',
+            'method' => 'cash',
+        ], [$cookieName, $cookieValue]);
         $retry->assertStatus(200);
     }
 
@@ -197,7 +200,7 @@ class NegotiateIntegrationTest extends TestCase
     {
         $response = $this->withHeaders(['Accept' => 'text/markdown'])
             ->post('/customers/42/payments', [
-                '_negotiate_token' => 'not-a-token',
+                '_embassy_token' => 'not-a-token',
                 'amount' => '1500',
                 'method' => 'cash',
             ]);
@@ -213,7 +216,7 @@ class NegotiateIntegrationTest extends TestCase
 
         $response = $this->withHeaders(['Accept' => 'text/markdown'])
             ->post('/customers/42/payments', [
-                '_negotiate_token' => $token,
+                '_embassy_token' => $token,
                 'amount' => '1500',
                 'method' => 'cash',
             ]);
@@ -234,9 +237,9 @@ class NegotiateIntegrationTest extends TestCase
 
     public function test_production_claim_store_rejects_file_driver(): void
     {
-        $store = new \Rupirate\Embassy\Claim\CacheClaimStore(
+        $store = new CacheClaimStore(
             $this->app->make('cache')->store('array'), 'file', true);
-        $this->expectException(\Rupirate\Embassy\Exceptions\EmbassyConfigException::class);
+        $this->expectException(EmbassyConfigException::class);
         $store->claim('jti', time() + 60);
     }
 
@@ -261,7 +264,7 @@ class NegotiateIntegrationTest extends TestCase
         $response = $this->withHeaders(['Accept' => 'text/markdown'])
             ->withUnencryptedCookie($cookieName, $cookieValue)
             ->post('/customers/42/payments', [
-                '_negotiate_token' => $token,
+                '_embassy_token' => $token,
                 'amount' => '1500',
                 'method' => 'cash',
             ]);

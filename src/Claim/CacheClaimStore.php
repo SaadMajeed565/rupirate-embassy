@@ -21,23 +21,22 @@ class CacheClaimStore implements ClaimStore
         private Repository $cache,
         private ?string $driver = null,
         private bool $production = false,
-    ) {
-    }
+    ) {}
 
     public function claim(string $jti, int $exp, ?int $now = null): bool
     {
         if ($this->production && in_array($this->driver, ['file', 'array', null], true)) {
             throw new EmbassyConfigException(
-                'negotiate claim store must be a shared atomic cache store '
-                . '(redis, memcached or database) in production; '
-                . 'file/array drivers cannot claim one-time tokens safely. '
-                . 'Set NEGOTIATE_CLAIM_STORE to a shared store.'
+                'embassy claim store must be a shared atomic cache store '
+                .'(redis, memcached or database) in production; '
+                .'file/array drivers cannot claim one-time tokens safely. '
+                .'Set EMBASSY_CLAIM_STORE to a shared store.'
             );
         }
 
         $now ??= time();
         $ttl = max(1, $exp - $now);
 
-        return $this->cache->add('negotiate:claim:' . $jti, true, $ttl);
+        return $this->cache->add('embassy:claim:'.$jti, true, $ttl);
     }
 }

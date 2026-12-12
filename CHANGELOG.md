@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 0.3.1 — 2026-12-11
 
 ### Fixed
 - Laravel 13 compatibility: CSRF exemption no longer registers Closure entries into `ExcludesPaths` (Laravel 13 trims string entries), preventing `trim(): Argument #1 ($string) must be of type string, Closure given` on POST requests.
-- Production config now fails fast when `negotiate.claim_store` resolves to a non-atomic `file`/`array` driver.
+- Production config now fails fast when `embassy.claim_store` resolves to a non-atomic `file`/`array` driver.
 
 ### Changed
 - Declared Laravel 13 / Illuminate 13 support in package constraints.
@@ -29,4 +29,4 @@ First usable release, implementing NYML spec v0.3.
   stripped before routing. Detection chooses format only, never access.
 - Auto-discovery service provider + `Negotiate` facade alias, publishable
   config (`--tag=embassy-config`), `embassy.format` /
-  `negotiate.token` middleware aliases.
+  `embassy.token` middleware aliases.

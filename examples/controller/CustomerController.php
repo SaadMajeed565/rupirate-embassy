@@ -22,7 +22,7 @@ class CustomerController extends Controller
                 ->latest()->limit(10)
                 ->get(['number', 'amount', 'status']),
         ]);
-        // Human  -> Inertia 'Customers/Show' with `negotiate` props + raw data
+        // Human  -> Inertia 'Customers/Show' with `embassy` props + raw data
         // AI UA  -> plain agent HTML with a signed-token payment form
         // .md / Accept: text/markdown -> agent markdown + [Action] block
     }
@@ -43,7 +43,7 @@ class CustomerController extends Controller
         return redirect()
             ->route('customers.show', $customer)
             ->with('success', 'Payment recorded.');
-        // Human: normal redirect. Agent (valid _negotiate_token):
+        // Human: normal redirect. Agent (valid _embassy_token):
         // middleware converts to 200 + Location + next-page link.
         // Validation failure: agent gets 422 + fresh token, claim kept.
     }

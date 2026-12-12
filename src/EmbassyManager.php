@@ -5,6 +5,7 @@ namespace Rupirate\Embassy;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
@@ -31,8 +32,8 @@ use Rupirate\Embassy\Exceptions\EmbassyConfigException;
  * authorization as any other request from the same session.
  *
  * Human props shape: the resolved NYML payload (strings/lists/forms) is
- * passed under the `embassy` prop (and `negotiate` for BC); the raw controller $data is passed
- * alongside it (those keys are reserved and overwritten).
+ * passed under the `embassy` prop; the raw controller $data is passed
+ * alongside it (this key is reserved and overwritten).
  */
 class EmbassyManager
 {
@@ -40,8 +41,7 @@ class EmbassyManager
         private Application $app,
         private Config $config,
         private VisitorDetector $detector,
-    ) {
-    }
+    ) {}
 
     public function page(string $key, array $data = [], ?string $component = null): InertiaResponse|Response
     {
@@ -60,13 +60,13 @@ class EmbassyManager
             // Empty maps must JSON-encode as {} not [] for Vue.
             foreach (['strings', 'lists', 'forms'] as $section) {
                 if (($props[$section] ?? null) === []) {
-                    $props[$section] = new \stdClass();
+                    $props[$section] = new \stdClass;
                 }
             }
 
             return Inertia::render(
                 $component ?? $this->componentFor($key),
-                array_merge($data, ['embassy' => $props, 'negotiate' => $props])
+                array_merge($normalized, ['embassy' => $props])
             );
         }
 
@@ -100,7 +100,7 @@ class EmbassyManager
     /** 'customers.show' -> 'Customers/Show', config-overridable. */
     public function componentFor(string $key): string
     {
-        $override = $this->config->get('embassy.components.' . $key);
+        $override = $this->config->get('embassy.components.'.$key);
         if (is_string($override) && $override !== '') {
             return $override;
         }
@@ -121,7 +121,7 @@ class EmbassyManager
         if (is_string($appKey) && $appKey !== '') {
             // Domain-separated derivation so the token secret is never the
             // raw APP_KEY, while still working with zero extra config.
-            return hash_hmac('sha256', 'rupirate-negotiate:action-token', $appKey);
+            return hash_hmac('sha256', 'rupirate-embassy:action-token', $appKey);
         }
 
         return null;
@@ -142,14 +142,14 @@ class EmbassyManager
         $store = $this->config->get('embassy.claim_store')
             ?: $this->config->get('cache.default');
 
-        $driver = $this->config->get('cache.stores.' . $store . '.driver');
+        $driver = $this->config->get('cache.stores.'.$store.'.driver');
 
         if ($this->app->environment('production') && in_array($driver, ['file', 'array', null], true)) {
             throw new EmbassyConfigException(
-                'negotiate claim store must be a shared atomic cache store '
-                . '(redis, memcached or database) in production; '
-                . 'file/array drivers cannot claim one-time tokens safely. '
-                . 'Set NEGOTIATE_CLAIM_STORE to a shared store.'
+                'embassy claim store must be a shared atomic cache store '
+                .'(redis, memcached or database) in production; '
+                .'file/array drivers cannot claim one-time tokens safely. '
+                .'Set EMBASSY_CLAIM_STORE to a shared store.'
             );
         }
 
@@ -185,7 +185,7 @@ class EmbassyManager
             $extra = array_diff(array_keys($params), $needed);
             if ($extra) {
                 throw new NymlError(
-                    "route '{$name}' got unknown params " . json_encode(array_values($extra))
+                    "route '{$name}' got unknown params ".json_encode(array_values($extra))
                 );
             }
 
@@ -231,7 +231,7 @@ class EmbassyManager
         $secret = $this->secret();
         if (! $secret) {
             throw new EmbassyConfigException(
-                'negotiate secret is not configured (set NEGOTIATE_SECRET or APP_KEY).'
+                'embassy secret is not configured (set NEGOTIATE_SECRET or APP_KEY).'
             );
         }
 
@@ -272,17 +272,12 @@ class EmbassyManager
         $parts = explode('.', $key);
         $nodeKey = array_pop($parts);
         $path = rtrim((string) $this->config->get('embassy.path'), '/')
-            . '/' . implode('/', $parts) . '.nyml';
+            .'/'.implode('/', $parts).'.nyml';
 
         if (! is_file($path)) {
-            $legacy = resource_path('negotiate/' . implode('/', $parts) . '.nyml');
-            if (is_file($legacy)) {
-                $path = $legacy;
-            } else {
-                throw new EmbassyConfigException(
-                    "NYML definition not found for '{$key}': expected {$path}"
-                );
-            }
+            throw new EmbassyConfigException(
+                "NYML definition not found for '{$key}': expected {$path}"
+            );
         }
 
         $tree = Parser::parse(file_get_contents($path), basename($path));
@@ -326,7 +321,7 @@ class EmbassyManager
     private function normalizeData(array $data): array
     {
         $normalize = function ($value) use (&$normalize) {
-            if ($value instanceof \Illuminate\Contracts\Support\Arrayable) {
+            if ($value instanceof Arrayable) {
                 $value = $value->toArray();
             }
             if (is_array($value)) {
@@ -335,6 +330,7 @@ class EmbassyManager
             if (is_object($value)) {
                 return $normalize(get_object_vars($value));
             }
+
             return $value;
         };
 

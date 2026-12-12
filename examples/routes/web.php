@@ -3,7 +3,7 @@
 use App\Http\Controllers\CustomerController;
 use Illuminate\Support\Facades\Route;
 
-// Same controller serves humans and agents. Format is negotiated:
+// Same controller serves humans and agents. Format is selected by Embassy:
 // browser -> Inertia, AI user-agent -> agent HTML,
 // /customers/42.md or Accept: text/markdown -> agent markdown.
 Route::get('/customers/{customer}', [CustomerController::class, 'show'])

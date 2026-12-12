@@ -11,15 +11,18 @@ namespace Rupirate\Embassy\Core;
  */
 final class SafeUrl
 {
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     public static function sanitize(mixed $url): string
     {
         $u = trim(Compat::pyStr($url));
-        if (str_starts_with($u, '//')) {
-            return '#'; // protocol-relative URLs fail the allowlist
+        if ($u === '') {
+            return '#';
+        }
+        // Reject backslashes and protocol-relative URLs; browsers can treat
+        // backslashes as slashes (/\evil.com).
+        if (str_starts_with($u, '//') || str_starts_with($u, '/\\') || str_contains($u, '\\')) {
+            return '#';
         }
         if (str_starts_with($u, '/') || str_starts_with($u, '#') || str_starts_with($u, '?')) {
             return $u;

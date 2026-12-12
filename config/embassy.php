@@ -59,7 +59,7 @@ return [
     | Vue component mapping
     |--------------------------------------------------------------------------
     | 'customers.show' -> 'Customers/Show' by convention. Override per page
-    | here, or per call: Embassye::page('customers.show', $data, component: 'Customers/Detail').
+    | here, or per call: Embassy::page('customers.show', $data, component: 'Customers/Detail').
     */
     'components' => [
         // 'customers.show' => 'Customers/Detail',

@@ -12,7 +12,7 @@ use Rupirate\Embassy\EmbassyManager;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Enforces the signed one-time _negotiate_token on agent form submits.
+ * Enforces the signed one-time _embassy_token on agent form submits.
  *
  * Ordering (important): list this AFTER auth and throttle middleware so
  * 401/429 failures happen before the claim and do not burn the token.
@@ -26,7 +26,7 @@ use Symfony\Component\HttpFoundation\Response;
  * re-render the form with a fresh token. Without them, validation still
  * returns errors + previous input, but no form block.
  *
- * Outcomes for a request carrying _negotiate_token (never a redirect):
+ * Outcomes for a request carrying _embassy_token (never a redirect):
  *   invalid/expired/wrong sub -> generic 403 (no oracle)
  *   already claimed           -> 409 + check-result link when configured
  *   validation failure        -> 422, claim KEPT, fresh token in form
@@ -36,13 +36,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EmbassyTokenMiddleware
 {
-    public function __construct(private EmbassyManager $negotiate)
-    {
-    }
+    public function __construct(private EmbassyManager $embassy) {}
 
     public function handle(Request $request, Closure $next, ?string $page = null, ?string $form = null): Response
     {
-        $token = $request->input('_negotiate_token');
+        $token = $request->input('_embassy_token');
         if (! $token) {
             return $next($request);
         }
@@ -50,7 +48,7 @@ class EmbassyTokenMiddleware
         $accept = $request->headers->get('Accept');
         $route = $request->route();
         $payload = ActionToken::decodeUnverified((string) $token);
-        $secret = $this->negotiate->secret();
+        $secret = $this->embassy->secret();
 
         // Expected binding comes from the actual route, never from the
         // token alone: route name must be this route, params are this
@@ -73,10 +71,10 @@ class EmbassyTokenMiddleware
                 $route->getName(),
                 $expectedParams,
                 $request->method(),
-                $this->negotiate->claimStore(),
+                $this->embassy->claimStore(),
                 [
-                    'user_id' => $this->negotiate->userId($request),
-                    'session_id' => $this->negotiate->sessionId($request),
+                    'user_id' => $this->embassy->userId($request),
+                    'session_id' => $this->embassy->sessionId($request),
                 ]
             )
             : 'invalid';
@@ -97,8 +95,8 @@ class EmbassyTokenMiddleware
         }
 
         // Controller/validation should not see the token field.
-        $request->request->remove('_negotiate_token');
-        $request->query->remove('_negotiate_token');
+        $request->request->remove('_embassy_token');
+        $request->query->remove('_embassy_token');
 
         try {
             $response = $next($request);
@@ -106,17 +104,17 @@ class EmbassyTokenMiddleware
             // Claim is kept (never released); the 422 form carries a
             // fresh token. Old token replay gets 409.
             $resolvedForm = ($page && $form)
-                ? $this->negotiate->resolveFormForSubmit($page, $form, $payload)
+                ? $this->embassy->resolveFormForSubmit($page, $form, $payload)
                 : null;
 
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'validation',
                 'accept' => $accept,
                 'errors' => $e->errors(),
-                'previous_input' => $request->except('_negotiate_token'),
+                'previous_input' => $request->except(['_embassy_token']),
                 'form' => $resolvedForm,
                 'fresh_token' => $resolvedForm
-                    ? $this->negotiate->freshToken($payload, $resolvedForm, $request)
+                    ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                     : null,
                 'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
             ]));
@@ -131,17 +129,17 @@ class EmbassyTokenMiddleware
             $flashedNow = in_array('errors', $request->session()->get('_flash.new', []), true);
             if ($flashedNow && $errors && method_exists($errors, 'getBag') && $errors->getBag('default')->any()) {
                 $resolvedForm = ($page && $form)
-                    ? $this->negotiate->resolveFormForSubmit($page, $form, $payload)
+                    ? $this->embassy->resolveFormForSubmit($page, $form, $payload)
                     : null;
 
                 return $this->agentResponse(SubmitResponseRenderer::render([
                     'outcome' => 'validation',
                     'accept' => $accept,
                     'errors' => $errors->getBag('default')->messages(),
-                    'previous_input' => $request->except('_negotiate_token'),
+                    'previous_input' => $request->except(['_embassy_token']),
                     'form' => $resolvedForm,
                     'fresh_token' => $resolvedForm
-                        ? $this->negotiate->freshToken($payload, $resolvedForm, $request)
+                        ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                         : null,
                     'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
                 ]));
@@ -152,11 +150,37 @@ class EmbassyTokenMiddleware
             $flash = $request->hasSession()
                 ? ($request->session()->get('success') ?? $request->session()->get('status'))
                 : null;
+            $hasErrors = $request->hasSession() && $request->session()->has('errors');
 
+            if (is_string($flash) && $flash !== '') {
+                return $this->agentResponse(SubmitResponseRenderer::render([
+                    'outcome' => 'success',
+                    'accept' => $accept,
+                    'flash' => $flash,
+                    'location' => $response->getTargetUrl(),
+                ]));
+            }
+
+            if ($hasErrors) {
+                return $this->agentResponse(SubmitResponseRenderer::render([
+                    'outcome' => 'validation',
+                    'accept' => $accept,
+                    'errors' => ['form' => ['Submission could not be completed.']],
+                    'previous_input' => $request->except(['_embassy_token']),
+                    'form' => ($page && $form) ? $this->embassy->resolveFormForSubmit($page, $form, $payload) : null,
+                    'fresh_token' => ($page && $form)
+                        ? $this->embassy->freshToken($payload, $this->embassy->resolveFormForSubmit($page, $form, $payload), $request)
+                        : null,
+                    'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                ]));
+            }
+
+            // Ambiguous redirect (no explicit success flash) — return a safe generic
+            // response with next location, but do not claim domain success.
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'success',
                 'accept' => $accept,
-                'flash' => is_string($flash) ? $flash : null,
+                'flash' => 'Request received.',
                 'location' => $response->getTargetUrl(),
             ]));
         }

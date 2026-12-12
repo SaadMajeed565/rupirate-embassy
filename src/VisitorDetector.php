@@ -17,15 +17,12 @@ use Rupirate\Embassy\Core\AcceptNegotiator;
 class VisitorDetector
 {
     /** @param string[] $aiUserAgents */
-    public function __construct(private array $aiUserAgents = [])
-    {
-    }
+    public function __construct(private array $aiUserAgents = []) {}
 
     public function format(Request $request): string
     {
         // Set by EmbassyFormatMiddleware when the URL ended in .md.
-        if ($request->attributes->get('embassy_format') === 'agent_markdown'
-            || $request->attributes->get('negotiate_format') === 'agent_markdown') {
+        if ($request->attributes->get('embassy_format') === 'agent_markdown') {
             return 'agent_markdown';
         }
 
@@ -55,6 +52,7 @@ class VisitorDetector
                 return true;
             }
         }
+
         return false;
     }
 }

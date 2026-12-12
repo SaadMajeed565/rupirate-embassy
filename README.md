@@ -6,7 +6,7 @@ Serve Laravel pages to humans and AI agents from one source: Inertia for browser
 semantic HTML/markdown with signed one-time form actions so agents can interact,
 not just read.
 
-Embassy is the package; `Negotiate::page()` is the action — it negotiates the right representation for each visitor (human UI, agent HTML, or markdown).
+Embassy is the package. `Negotiate::page()` chooses the right representation for each visitor (human UI, agent HTML, or markdown).
 
 One definition file serves both the human page and AI agents, from the same
 controller data. Humans get the full Inertia/Vue page; AI agents get a plain
@@ -63,12 +63,12 @@ show:
       submit: Record payment
 ```
 
-No bot logic in controllers. The same URL negotiates:
+No bot logic in controllers. The same URL serves:
 
 | Visitor | Response |
 |---|---|
 | Browser | Inertia `Customers/Show`, props = `embassy` (resolved strings/lists/forms) + your raw data |
-| AI user-agent (GPTBot, ClaudeBot, …) | Plain agent HTML, real `<form>` with hidden `_negotiate_token` |
+| AI user-agent (GPTBot, ClaudeBot, …) | Plain agent HTML, real `<form>` with hidden `_embassy_token` |
 | `Accept: text/markdown`, or `/customers/42.md` | Agent markdown with a described `[Action]` block |
 
 > Visitor detection chooses the output format only. It must never change what data a visitor is allowed to see or what actions they are allowed to take. A request claiming to be a known AI bot gets the same authorization as any other request from the same session.
@@ -127,7 +127,7 @@ redirect:
 | Token invalid / expired / wrong user or session | generic `403` (no oracle for which check failed) |
 | Token already used | `409` + check-result link when `EMBASSY_CHECK_URL` is set |
 
-Session CSRF: a request carrying `_negotiate_token` to a route protected by
+Session CSRF: a request carrying `_embassy_token` to a route protected by
 `embassy.token` is exempt from session CSRF — the signed token bound to
 the user/session is the CSRF defence, and invalid tokens are rejected before
 your controller runs. Without `embassy.token` on the route there is no
@@ -138,7 +138,7 @@ token ever appears in human props.
 
 `Negotiate::page('customers.show', …)` renders Inertia component
 `Customers/Show` by convention (override per call with `component:` or in
-config). Props: your raw data, plus `negotiate` = `{ strings, lists, forms }`
+config). Props: your raw data, plus `embassy` = `{ strings, lists, forms }`
 resolved server-side from the `.nyml` file. Strings are plain text, or link
 segments `[{text}, {text, href}]` when the template contains a link — handle
 both, render with `{{ }}`, **never `v-html`**. See
@@ -196,7 +196,7 @@ Also in config: `components` (page → Vue component overrides) and
   `form:` blocks (route **name** only, never a literal path),
   `human_only:`/`agent_only:` audience blocks. No `when:` — the controller
   decides which data exists.
-- Full spec: NYML v0.3 (`SPEC-v0.3.md` in the negotiate-nyml workspace).
+- Full spec: NYML v0.3 (`SPEC-v0.3.md` in the nyml spec workspace).
   This package passes the shared golden files byte for byte.
 
 ## Tests
@@ -216,6 +216,11 @@ vendor/bin/phpunit --testsuite=Feature
 - Authorize in the controller and pass only data the current user may see; agent format never grants access.
 - Enforce application-level idempotency for real side effects (payments/orders). One-time tokens prevent replay of the same token, not a second intentional submit from a fresh form.
 - Keep `embassy.token` route params (`page,form`) in place so 422 responses can re-render a fresh form; keep form labels static.
+
+## Notes
+
+- Agent form token field is `_embassy_token`.
+- Human Inertia payload is exposed as `embassy`.
 
 ## Known gaps (v0.3.x)
 

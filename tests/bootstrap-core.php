@@ -14,8 +14,8 @@ declare(strict_types=1);
 
 spl_autoload_register(static function (string $class): void {
     $prefixes = [
-        'Rupirate\\Negotiate\\Tests\\' => __DIR__ . '/',
-        'Rupirate\\Negotiate\\' => __DIR__ . '/../src/',
+        'Rupirate\\Embassy\\Tests\\' => __DIR__ . '/',
+        'Rupirate\\Embassy\\' => __DIR__ . '/../src/',
     ];
     foreach ($prefixes as $prefix => $baseDir) {
         if (str_starts_with($class, $prefix)) {

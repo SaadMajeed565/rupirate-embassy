@@ -23,23 +23,25 @@ namespace Rupirate\Embassy\Core;
 class TextRenderer
 {
     private const PRE = '(?P<pre>^|[\s(\[{#"\'>=/])';
+
     private const NAME = '(?P<name>[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*)';
+
     private const FMT = '[a-z_]+(?:\([^():]*\))?';
 
     /** Placeholder pattern for a normal line. */
     public static function pattern(): string
     {
         return '~(*UCP)(?P<escape>::(?=[a-z_]))|'
-            . self::PRE . ':' . self::NAME
-            . '(?P<formatters>(?:\|' . self::FMT . ')*)~u';
+            .self::PRE.':'.self::NAME
+            .'(?P<formatters>(?:\|'.self::FMT.')*)~u';
     }
 
     /** Placeholder pattern inside a markdown table row. */
     public static function tablePattern(): string
     {
         return '~(*UCP)(?P<escape>::(?=[a-z_]))|'
-            . self::PRE . ':' . self::NAME
-            . '(?P<formatters>(?:\\\\\||\|(?=[a-z_]+\())' . self::FMT . ')*~u';
+            .self::PRE.':'.self::NAME
+            .'(?P<formatters>(?:\\\\\||\|(?=[a-z_]+\())'.self::FMT.')*~u';
     }
 
     /**
@@ -52,8 +54,8 @@ class TextRenderer
      * first text line), filename (?string), escape_values (bool, default
      * true).
      *
-     * @param array<string, mixed> $data
-     * @param array{item?: mixed, strict?: bool, line?: ?int, filename?: ?string, escape_values?: bool, escapeValues?: bool} $options
+     * @param  array<string, mixed>  $data
+     * @param  array{item?: mixed, strict?: bool, line?: ?int, filename?: ?string, escape_values?: bool, escapeValues?: bool}  $options
      */
     public static function render(string $text, array $data, array $options = []): string
     {
@@ -62,6 +64,7 @@ class TextRenderer
         $line = $options['line'] ?? null;
         $filename = $options['filename'] ?? null;
         $escapeValues = $options['escape_values'] ?? $options['escapeValues'] ?? true;
+        $format = $options['format'] ?? null;
 
         $scopes = [];
         if ($item !== null) {
@@ -113,9 +116,14 @@ class TextRenderer
                     $out ??= Compat::stringify($value, $path, $curLine, $filename);
                     if ($escapeValues && ! $raw) {
                         $out = Escaper::escapeValue($out);
+                        // Prevent user-controlled values from creating markdown/HTML block
+                        // structure when a placeholder is rendered at line start.
+                        if (($pre ?? '') === '' && $out !== '' && preg_match('/^(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s)/u', $out) === 1) {
+                            $out = "\u{200B}".$out;
+                        }
                     }
 
-                    return $pre . $out;
+                    return $pre.$out;
                 },
                 $textLine,
                 -1,
@@ -144,7 +152,7 @@ class TextRenderer
      * does not, resolution stops there (no fall-through to the next
      * scope), exactly as in the reference.
      *
-     * @param list<mixed> $scopes
+     * @param  list<mixed>  $scopes
      */
     public static function resolve(string $path, array $scopes, ?int $line, bool $strict, ?string $filename): mixed
     {

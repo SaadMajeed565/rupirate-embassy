@@ -27,24 +27,38 @@ class EmbassyFormatMiddleware
 
         if (str_ends_with($path, '.md')) {
             $stripped = substr($path, 0, -3);
-            $server = $request->server->all();
-            $query = $request->getQueryString();
-            $server['REQUEST_URI'] = '/' . $stripped . ($query ? '?' . $query : '');
-            unset($server['PATH_INFO']);
+            // Do not shadow an explicit *.md route.
+            $hasExplicitMdRoute = false;
+            try {
+                $router = app('router');
+                $original = Request::create('/'.$path, $request->getMethod());
+                $matched = $router->getRoutes()->match($original);
+                $routeUri = (string) $matched->uri();
+                $hasExplicitMdRoute = str_ends_with($routeUri, '.md') || str_contains($routeUri, '{') === false && str_ends_with($routeUri, '.md');
+            } catch (\Throwable) {
+                $hasExplicitMdRoute = false;
+            }
 
-            // Re-initialize so Symfony recomputes pathInfo from the new URI
-            // before the router matches. Cookies/files/content preserved.
-            $content = $request->getContent();
-            $request->initialize(
-                $request->query->all(),
-                $request->request->all(),
-                [],
-                $request->cookies->all(),
-                $request->files->all(),
-                $server,
-                $content === '' ? null : $content,
-            );
-            $request->attributes->set('embassy_format', 'agent_markdown');
+            if (! $hasExplicitMdRoute) {
+                $server = $request->server->all();
+                $query = $request->getQueryString();
+                $server['REQUEST_URI'] = '/'.$stripped.($query ? '?'.$query : '');
+                unset($server['PATH_INFO']);
+
+                // Re-initialize so Symfony recomputes pathInfo from the new URI
+                // before the router matches. Cookies/files/content preserved.
+                $content = $request->getContent();
+                $request->initialize(
+                    $request->query->all(),
+                    $request->request->all(),
+                    [],
+                    $request->cookies->all(),
+                    $request->files->all(),
+                    $server,
+                    $content === '' ? null : $content,
+                );
+                $request->attributes->set('embassy_format', 'agent_markdown');
+            }
         }
 
         $response = $next($request);

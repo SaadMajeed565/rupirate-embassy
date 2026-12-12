@@ -18,7 +18,7 @@ use Rupirate\Embassy\Core\SubmitResponseRenderer;
  * Mirrors test_golden_files_byte_for_byte() in test_nyml.py.
  *
  * Golden directory lookup: $NYML_GOLDEN_DIR, then
- * <package>/../negotiate-nyml/golden (the reference workspace layout),
+ * <package>/../embassy-nyml/golden (the reference workspace layout),
  * then <package>/golden.
  */
 class GoldenTest extends TestCase
@@ -36,7 +36,7 @@ class GoldenTest extends TestCase
         $packageRoot = dirname(__DIR__, 2);
         $candidates = array_filter([
             getenv('NYML_GOLDEN_DIR') ?: null,
-            $packageRoot . '/../negotiate-nyml/golden',
+            $packageRoot . '/../embassy-nyml/golden',
             $packageRoot . '/golden',
         ]);
         foreach ($candidates as $candidate) {

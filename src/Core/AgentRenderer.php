@@ -54,8 +54,8 @@ class AgentRenderer
     }
 
     /**
-     * @param array<string, mixed> $data
-     * @param 'html'|'markdown' $format
+     * @param  array<string, mixed>  $data
+     * @param  'html'|'markdown'  $format
      */
     public function render(Node $pageNode, array $data, string $format): string
     {
@@ -76,6 +76,7 @@ class AgentRenderer
                 'strict' => $strict,
                 'line' => $line,
                 'filename' => $filename,
+                'format' => $format,
             ]);
             if ($format === 'html') {
                 array_push($blocks, ...self::textToHtml($rendered));
@@ -99,6 +100,7 @@ class AgentRenderer
                 }
                 if ($key === 'agent_only') {
                     $walk($child);
+
                     continue;
                 }
                 if ($child->isLeaf()) {
@@ -180,12 +182,21 @@ class AgentRenderer
 
         if ($markUntrusted) {
             $notice = $format === 'html'
-                ? '<p data-negotiate-notice="untrusted-data">' . Nyml::UNTRUSTED_NOTICE . '</p>'
+                ? '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>'
                 : Nyml::UNTRUSTED_NOTICE;
             array_unshift($blocks, $notice);
         }
 
-        return implode("\n", $blocks) . "\n";
+        $output = implode("\n", $blocks)."\n";
+        if ($format === 'markdown') {
+            $output = preg_replace_callback(
+                '/\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
+                static fn (array $m): string => '['.$m[1].']('.SafeUrl::sanitize(Escaper::unescapeHtml($m[2])).')',
+                $output,
+            ) ?? $output;
+        }
+
+        return $output;
     }
 
     /**
@@ -197,8 +208,8 @@ class AgentRenderer
         $text = preg_replace_callback(
             '/(*UCP)\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
             static fn (array $m): string => '<a href="'
-                . Escaper::html(SafeUrl::sanitize(Escaper::unescapeHtml($m[2])))
-                . '">' . $m[1] . '</a>',
+                .Escaper::html(SafeUrl::sanitize(Escaper::unescapeHtml($m[2])))
+                .'">'.$m[1].'</a>',
             $text,
         ) ?? $text;
         $text = preg_replace('/\*\*([^*]+)\*\*/u', '<strong>$1</strong>', $text) ?? $text;
@@ -218,21 +229,24 @@ class AgentRenderer
             $line = $lines[$i];
             if (trim($line) === '') {
                 $i++;
+
                 continue;
             }
             if (preg_match('/^(#{1,6})\s+(.*)$/u', $line, $m)) {
                 $level = strlen($m[1]);
-                $blocks[] = "<h{$level}>" . self::inlineHtml($m[2]) . "</h{$level}>";
+                $blocks[] = "<h{$level}>".self::inlineHtml($m[2])."</h{$level}>";
                 $i++;
+
                 continue;
             }
             if (str_starts_with(ltrim($line), '- ')) {
                 $items = [];
                 while ($i < $count && str_starts_with(ltrim($lines[$i]), '- ')) {
-                    $items[] = '  <li>' . self::inlineHtml(substr(ltrim($lines[$i]), 2)) . '</li>';
+                    $items[] = '  <li>'.self::inlineHtml(substr(ltrim($lines[$i]), 2)).'</li>';
                     $i++;
                 }
-                $blocks[] = "<ul>\n" . implode("\n", $items) . "\n</ul>";
+                $blocks[] = "<ul>\n".implode("\n", $items)."\n</ul>";
+
                 continue;
             }
             if (str_starts_with(ltrim($line), '|')) {
@@ -242,6 +256,7 @@ class AgentRenderer
                     $i++;
                 }
                 $blocks[] = self::tableHtml($rows);
+
                 continue;
             }
             $para = [$line];
@@ -253,7 +268,7 @@ class AgentRenderer
                 $para[] = $lines[$i];
                 $i++;
             }
-            $blocks[] = '<p>' . implode("<br>\n", array_map(self::inlineHtml(...), $para)) . '</p>';
+            $blocks[] = '<p>'.implode("<br>\n", array_map(self::inlineHtml(...), $para)).'</p>';
         }
 
         return $blocks;
@@ -269,18 +284,18 @@ class AgentRenderer
         $out = ['<table>'];
         $body = $rows;
         if (count($rows) >= 2 && preg_match('/^[|\s:\-]+$/', $rows[1])) {
-            $out[] = '  <thead><tr>' . implode('', array_map(
-                static fn (string $c): string => '<th>' . self::inlineHtml($c) . '</th>',
+            $out[] = '  <thead><tr>'.implode('', array_map(
+                static fn (string $c): string => '<th>'.self::inlineHtml($c).'</th>',
                 $cells($rows[0]),
-            )) . '</tr></thead>';
+            )).'</tr></thead>';
             $body = array_slice($rows, 2);
         }
         $out[] = '  <tbody>';
         foreach ($body as $row) {
-            $out[] = '    <tr>' . implode('', array_map(
-                static fn (string $c): string => '<td>' . self::inlineHtml($c) . '</td>',
+            $out[] = '    <tr>'.implode('', array_map(
+                static fn (string $c): string => '<td>'.self::inlineHtml($c).'</td>',
                 $cells($row),
-            )) . '</tr>';
+            )).'</tr>';
         }
         $out[] = '  </tbody>';
         $out[] = '</table>';
