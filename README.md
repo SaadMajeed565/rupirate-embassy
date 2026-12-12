@@ -129,7 +129,7 @@ class CustomerController extends Controller
             'customer' => $customer->only('id', 'name', 'balance'),
         ];
 
-        Embassy::provide($data); // used when embassy.page negotiates agent/JSON
+        Embassy::provide($data); // required for agent/markdown/JSON negotiation on normal responses
 
         return Inertia::render('Customers/Show', $data); // normal human response
     }
@@ -165,7 +165,7 @@ Route::middleware(['auth', 'throttle:10,1', 'embassy.token:customers.show,paymen
 ```
 
 What middleware does:
-- `embassy.page` (or `embassy.page:customers.show`): for agent/JSON-negotiated requests, renders NYML/JSON using provided controller data. Normal browser HTML passes through.
+- `embassy.page` (or `embassy.page:customers.show`): for agent/JSON-negotiated requests, renders NYML/JSON using data you pass via `Embassy::provide($data)`. Normal browser HTML passes through.
 - `embassy.token:customers.show,payment`: validates signed one-time token for that NYML form. Use it after `auth` and throttling.
 
 ## 6. Test it

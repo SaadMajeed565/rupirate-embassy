@@ -15,7 +15,7 @@
 ## Conventions
 - Follow existing code style; run Pint before finalizing PHP changes.
 - Prefer middleware-first DX (`embassy.format`, `embassy.page`, `embassy.token`); do not force `Embassy::page()` in controllers. `Embassy::page()` is an explicit opt-in API only.
-- Keep controllers normal Laravel responses (`Inertia::render()`, `view()`, JSON). Use `Embassy::provide($data)` only when middleware needs explicit data.
+- Keep controllers normal Laravel responses (`Inertia::render()`, `view()`, JSON). When using `embassy.page` middleware, call `Embassy::provide($data)` explicitly; middleware must not scrape response payloads.
 - Never make format detection an auth decision. Preserve escaping/safe-URL/untrusted-data behavior.
 - Do not break NYML compatibility/golden expectations unless intentionally updating spec and tests.
 
