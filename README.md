@@ -249,9 +249,11 @@ Also in config: `components` (page → Inertia component overrides) and
 - Placeholders are Laravel-lang style: `:customer.name`, `:amount|number`,
   `:created|date(d M Y)`, `::status` for a literal. Formatters are a fixed
   set: `number`, `money`, `date`, `upper`, `title`, `raw`.
-- `each:` lists (block name = data key, optional `heading:`/`empty:`/`pagination:`). Paginators/collections are normalized automatically.
-  `form:` blocks (route **name** only, never a literal path), with rich field types (`text/number/select/textarea/checkbox/radio/hidden/file/...`) and attrs.
-  `human_only:`/`agent_only:` audience blocks. Optional `when:` / `unless:` for declarative visibility.
+- `each:` lists (block name = data key, optional `heading:`/`empty:`/`pagination:`). Laravel paginators/collections are normalized automatically.
+- `form:` blocks (route **name** only, never a literal path), with field types/attrs (`text/number/select/textarea/checkbox/radio/hidden/file/...`, `placeholder/default/help/min/max/step/pattern/autocomplete/accept`).
+- `human_only:`/`agent_only:` audience blocks. Optional `when:` / `unless:` for declarative visibility.
+- `vars:` page defaults, and `include: path.to.file` preprocessing (path-safe, within `embassy.path`).
+- Formatters: `number`, `money`, `date`, `upper`, `lower`, `title`, `default`, `count`, `bool`, `json`, `raw`.
 - Full spec: NYML v0.3 (`SPEC-v0.3.md` in the nyml spec workspace).
   This package passes the shared golden files byte for byte.
 
@@ -278,11 +280,19 @@ vendor/bin/phpunit --testsuite=Feature
 - Agent form token field is `_embassy_token`.
 - Human Inertia payload is exposed as `embassy`.
 
+## Tooling
+
+```bash
+php artisan embassy:validate                 # validate all .nyml files
+php artisan embassy:validate customers.show --manifest
+```
+
+Optional `llms.txt` (config): set `EMBASSY_LLMS_ENABLED=true` and `embassy.llms.pages`.
+
 ## Known gaps
 
-- `llms.txt` / robots generation not included yet.
-- 409 check-result URL is global config, not per-route yet.
-- NYML spec package/editor publishing is still separate from this PHP package.
+- Full formal NYML spec/schema publication is still separate (runtime/spec evolved in package).
+- Per-route 409 check URL is supported by middleware arg; richer action manifest endpoints can be expanded further.
 
 ## License
 
