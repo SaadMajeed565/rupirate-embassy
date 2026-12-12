@@ -1,5 +1,11 @@
 # Embassy
 
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/rupirate/embassy.svg?style=flat-square)](https://packagist.org/packages/rupirate/embassy)
+[![Total Downloads](https://img.shields.io/packagist/dt/rupirate/embassy.svg?style=flat-square)](https://packagist.org/packages/rupirate/embassy)
+[![Tests](https://github.com/SaadMajeed565/rupirate-embassy/actions/workflows/tests.yml/badge.svg)](https://github.com/SaadMajeed565/rupirate-embassy/actions/workflows/tests.yml)
+[![PHP Version](https://img.shields.io/packagist/php-v/rupirate/embassy.svg?style=flat-square)](https://packagist.org/packages/rupirate/embassy)
+[![License](https://img.shields.io/packagist/l/rupirate/embassy.svg?style=flat-square)](LICENSE)
+
 > Package: `rupirate/embassy`
 
 Serve Laravel pages to humans and AI agents from one source: Inertia for browsers,
