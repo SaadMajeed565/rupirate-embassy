@@ -34,14 +34,15 @@ final class Escaper
     }
 
     /**
-     * Reference _escape_value(): newlines flattened, HTML entities, then
-     * markdown link/code/table characters backslash-escaped.
+     * Newlines flattened, HTML entities, then markdown structure
+     * characters backslash-escaped (link/code/table, plus * and ~ so a
+     * value cannot spoof bold/italic/strikethrough emphasis).
      */
     public static function escapeValue(string $text): string
     {
         $text = str_replace(["\r\n", "\n", "\r"], ' ', $text);
         $text = self::html($text);
-        foreach (['\\', '`', '[', ']', '|'] as $ch) {
+        foreach (['\\', '`', '[', ']', '|', '*', '~'] as $ch) {
             $text = str_replace($ch, '\\' . $ch, $text);
         }
 

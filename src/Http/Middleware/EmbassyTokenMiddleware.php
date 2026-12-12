@@ -58,19 +58,16 @@ class EmbassyTokenMiddleware
         $secret = $this->embassy->secret();
 
         // Expected binding comes from the actual route, never from the
-        // token alone: route name must be this route, params are this
-        // route's parameters for the keys the token claims to bind.
+        // token alone: route name must be this route, and params are
+        // ALL of this route's URI parameters. Building the expected set
+        // from the keys the token claims to bind would let a token bound
+        // to a subset of the parameters (or with extra empty params)
+        // pass for any value of the remaining parameters.
         $expectedParams = [];
-        $tokenParams = is_array($payload['params'] ?? null) ? $payload['params'] : [];
         if ($payload && $route) {
-            foreach (array_keys($tokenParams) as $name) {
-                if (! is_string($name) && ! is_int($name)) {
-                    $payload = null;
-                    $expectedParams = [];
-                    break;
-                }
-                $value = $route->parameter((string) $name);
-                $expectedParams[(string) $name] = is_object($value) && method_exists($value, 'getRouteKey')
+            foreach ($route->parameterNames() as $name) {
+                $value = $route->parameter($name);
+                $expectedParams[$name] = is_object($value) && method_exists($value, 'getRouteKey')
                     ? (string) $value->getRouteKey()
                     : (is_scalar($value) || $value === null ? (string) $value : '');
             }
@@ -176,14 +173,18 @@ class EmbassyTokenMiddleware
             }
 
             if ($hasErrors) {
+                $resolvedForm = ($page && $form)
+                    ? $this->embassy->resolveFormForSubmit($page, $form, $payload)
+                    : null;
+
                 return $this->agentResponse(SubmitResponseRenderer::render([
                     'outcome' => 'validation',
                     'accept' => $accept,
                     'errors' => ['form' => ['Submission could not be completed.']],
                     'previous_input' => $request->except(['_embassy_token']),
-                    'form' => ($page && $form) ? $this->embassy->resolveFormForSubmit($page, $form, $payload) : null,
-                    'fresh_token' => ($page && $form)
-                        ? $this->embassy->freshToken($payload, $this->embassy->resolveFormForSubmit($page, $form, $payload), $request)
+                    'form' => $resolvedForm,
+                    'fresh_token' => $resolvedForm
+                        ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                         : null,
                     'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
                 ]));

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Facade;
 use Rupirate\Embassy\EmbassyManager;
 
 /**
- * @method static mixed page(string $key, array $data = [], array|string|null $channels = null)
+ * @method static mixed page(string $key, array $data = [], array|string|null $channels = null, ?string $component = null)
  * @method static array provide(array $data)
  * @method static array manifest(string $key, array $data = [])
  * @method static string componentFor(string $key)

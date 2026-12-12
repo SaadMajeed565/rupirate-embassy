@@ -220,8 +220,8 @@ final class SubmitResponseRenderer
      */
     public static function previousInput(?array $previous, ?array $form = null): array
     {
-        $denied = self::PREVIOUS_INPUT_DENY;
         $allowed = null;
+        $deniedFields = [];
         if ($form !== null) {
             $allowed = [];
             foreach ($form['fields'] ?? [] as $field) {
@@ -230,7 +230,7 @@ final class SubmitResponseRenderer
                     $allowed[strtolower($name)] = true;
                 }
                 if (in_array($field['type'] ?? null, ['password', 'file'], true)) {
-                    $denied[] = strtolower($name);
+                    $deniedFields[] = strtolower($name);
                 }
             }
         }
@@ -238,7 +238,7 @@ final class SubmitResponseRenderer
         $out = [];
         foreach (($previous ?? []) as $key => $value) {
             $lower = strtolower((string) $key);
-            if (in_array($lower, $denied, true)) {
+            if (in_array($lower, $deniedFields, true) || self::isSensitiveField($lower)) {
                 continue;
             }
             // When form schema is known, echo only declared fields.
@@ -249,16 +249,49 @@ final class SubmitResponseRenderer
                 if (! array_is_list($value)) {
                     continue; // dict / nested input is never echoed
                 }
-                $out[$key] = implode(', ', array_map(
-                    static fn (mixed $v): string => Compat::pyStr($v),
-                    $value,
-                ));
-            } elseif ($value !== null) {
+                $scalars = [];
+                $nested = false;
+                foreach ($value as $item) {
+                    if (! is_scalar($item) && $item !== null) {
+                        $nested = true;
+                        break;
+                    }
+                    $scalars[] = Compat::pyStr($item);
+                }
+                if ($nested) {
+                    continue;
+                }
+                $out[$key] = implode(', ', $scalars);
+            } elseif (is_scalar($value)) {
                 $out[$key] = Compat::pyStr($value);
             }
         }
 
         return $out;
+    }
+
+    /**
+     * Sensitive-field detection by name segments and substrings, so
+     * new_password / otp_code / credit_card are denied just like
+     * password / otp / card_number. Segment matching avoids false
+     * positives like 'shipping' containing 'pin'.
+     */
+    private static function isSensitiveField(string $lower): bool
+    {
+        if (in_array($lower, self::PREVIOUS_INPUT_DENY, true)) {
+            return true;
+        }
+        foreach (['password', 'passwd', 'secret', 'token', 'otp', 'cvv', 'cvc',
+                  'credit_card', 'card_number', 'api_key', 'apikey', 'iban',
+                  'ssn', 'auth_code', 'verification', 'private_key'] as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
+        $segments = preg_split('/[^a-z0-9]+/', $lower) ?: [];
+
+        return array_intersect($segments, ['pin', 'code', 'card', 'key']) !== []
+            && array_intersect($segments, ['otp', 'auth', 'verification', 'access', 'api', 'secret', 'private', 'credit', 'debit']) !== [];
     }
 
     /**

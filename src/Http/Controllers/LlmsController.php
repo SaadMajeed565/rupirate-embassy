@@ -9,7 +9,8 @@ class LlmsController extends Controller
 {
     public function __invoke(): Response
     {
-        $lines = ['# '.config('app.name', 'Laravel'), ''];
+        $appName = str_replace(["\r", "\n"], ' ', (string) config('app.name', 'Laravel'));
+        $lines = ['# '.$appName, ''];
         $lines[] = '> Agent-readable pages provided by Embassy.';
         $lines[] = '';
 
@@ -18,6 +19,10 @@ class LlmsController extends Controller
             if (is_int($name)) {
                 $name = $url;
             }
+            // Config values are developer-supplied, but never let one
+            // inject extra llms.txt lines/structure.
+            $name = str_replace(["\r", "\n"], ' ', (string) $name);
+            $url = str_replace(["\r", "\n", ' '], '', (string) $url);
             $lines[] = "- {$name}: {$url}";
         }
 

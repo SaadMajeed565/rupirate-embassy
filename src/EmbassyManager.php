@@ -56,13 +56,18 @@ class EmbassyManager
      *
      * String shorthand: page('customers.show', $data, 'Customers/Show') means inertia.
      */
-    public function page(string $key, array $data = [], array|string|null $channels = null): mixed
+    public function page(string $key, array $data = [], array|string|null $channels = null, ?string $component = null): mixed
     {
         if ($channels === null || is_string($channels)) {
-            $channels = ['inertia' => $channels ?: $this->componentFor($key)];
+            $channels = ['inertia' => $component ?: $channels ?: $this->componentFor($key)];
+        } elseif ($component !== null) {
+            $channels['inertia'] = $component;
         }
 
         $request = $this->app->make(Request::class);
+        // embassy.page middleware must not re-negotiate a response this
+        // method already negotiated.
+        $request->attributes->set('embassy_handled', true);
         $format = $this->detector->format($request);
         [$pageNode, $filename] = $this->loadPageNode($key);
         $normalized = $this->normalizeData($this->withVars($pageNode, $data));
@@ -77,12 +82,8 @@ class EmbassyManager
             if ($this->hasChannel($channels, 'json')) {
                 return $this->jsonResponse($channels['json'], $normalized, $embassyProps, $request);
             }
-            // BC: page() / html-only endpoints should not break JSON callers unexpectedly.
-            $human = $this->selectHumanChannel($channels);
-            if ($human !== null) {
-                return $this->humanResponse($human['type'], $human['value'], $key, $normalized, $embassyProps, $request);
-            }
-            abort(406, 'JSON response is not configured for this endpoint.');
+            // Never answer a JSON caller with an HTML/Inertia page.
+            abort(406, 'JSON response is not configured for this endpoint. Add a json channel.');
         }
 
         $human = $this->selectHumanChannel($channels);
@@ -125,17 +126,7 @@ class EmbassyManager
 
     private function withVars(Node $pageNode, array $data): array
     {
-        $vars = $pageNode->get('vars') ?? $pageNode->get('let');
-        if (! $vars instanceof Node || ! $vars->isBlock()) {
-            return $data;
-        }
-        foreach ($vars->children as $key => $child) {
-            if (! array_key_exists($key, $data) && $child instanceof Node && $child->isLeaf()) {
-                $data[$key] = $child->value;
-            }
-        }
-
-        return $data;
+        return AgentRenderer::withVars($pageNode, $data);
     }
 
     /**
@@ -152,7 +143,9 @@ class EmbassyManager
     {
         [$pageNode, $filename] = $this->loadPageNode($key);
         $normalized = $this->normalizeData($this->withVars($pageNode, $data));
-        $props = $this->humanProps($pageNode, $normalized, $filename);
+        // A manifest describes the page shape; it must not require
+        // controller data, so missing placeholders render empty here.
+        $props = $this->humanProps($pageNode, $normalized, $filename, false);
 
         $strings = $props['strings'] ?? [];
         $lists = $props['lists'] ?? [];
@@ -166,11 +159,11 @@ class EmbassyManager
         ];
     }
 
-    private function humanProps(Node $pageNode, array $normalized, string $filename): array
+    private function humanProps(Node $pageNode, array $normalized, string $filename, ?bool $strict = null): array
     {
         $props = HumanProps::build($pageNode, $normalized, [
             'routes' => $this->routeResolver(),
-            'strict' => $this->strict(),
+            'strict' => $strict ?? $this->strict(),
             'filename' => $filename,
         ]);
 
@@ -310,13 +303,18 @@ class EmbassyManager
             ?: $this->config->get('cache.default');
 
         $driver = $this->config->get('cache.stores.'.$store.'.driver');
+        $trusted = $this->config->get('embassy.claim_store_trusted_drivers', []);
+        $trusted = is_array($trusted) ? array_values(array_filter($trusted, 'is_string')) : [];
 
-        if ($this->app->environment('production') && in_array($driver, ['file', 'array', null], true)) {
+        if ($this->app->environment('production')
+            && ! in_array($driver, array_merge(CacheClaimStore::TRUSTED_DRIVERS, $trusted), true)) {
             throw new EmbassyConfigException(
                 'embassy claim store must be a shared atomic cache store '
-                .'(redis, memcached or database) in production; '
-                .'file/array drivers cannot claim one-time tokens safely. '
-                .'Set EMBASSY_CLAIM_STORE to a shared store.'
+                .'(redis, memcached, database or dynamodb) in production; '
+                .'driver '.var_export($driver, true).' cannot claim '
+                .'one-time tokens safely. Set EMBASSY_CLAIM_STORE to a '
+                .'shared store, or allowlist a custom atomic driver via '
+                .'embassy.claim_store_trusted_drivers.'
             );
         }
 
@@ -327,6 +325,7 @@ class EmbassyManager
             $cache->store($store),
             $driver,
             $this->app->environment('production'),
+            $trusted,
         );
     }
 
@@ -368,11 +367,15 @@ class EmbassyManager
             return null;
         }
 
-        $resolved = FormResolver::resolve($formNode, [], [
-            'routes' => fn (string $name, array $params) => route($name, $tokenPayload['params'] ?? [], false),
-            'strict' => false,
-            'filename' => $filename,
-        ]);
+        try {
+            $resolved = FormResolver::resolve($formNode, [], [
+                'routes' => fn (string $name, array $params) => route($name, $tokenPayload['params'] ?? [], false),
+                'strict' => false,
+                'filename' => $filename,
+            ]);
+        } catch (\Throwable) {
+            return null; // 422 without a form block beats a 500
+        }
 
         $resolved['route'] = $tokenPayload['route'];
         $resolved['params'] = $tokenPayload['params'] ?? [];
@@ -398,16 +401,22 @@ class EmbassyManager
             $tokenPayload['method'] ?? 'POST',
             [
                 'ttl' => $resolvedForm['ttl'] ?? (int) $this->config->get('embassy.token_ttl', 900),
+                // Preserve the exact subject binding: a stateless token
+                // must stay stateless, not silently become session-bound
+                // because this request happened to start a session.
                 'sub' => $tokenPayload['sub'] ?? null,
-                'user_id' => $this->userId($request),
-                'session_id' => $this->sessionId($request),
+                'user_id' => ($tokenPayload['sub'] ?? null) !== null ? $this->userId($request) : null,
+                'session_id' => ($tokenPayload['sub'] ?? null) !== null ? $this->sessionId($request) : null,
             ]
         );
     }
 
     public function userId(Request $request): mixed
     {
-        return $request->user()?->getAuthIdentifier();
+        $guard = $this->config->get('embassy.guard');
+
+        return $request->user(is_string($guard) && $guard !== '' ? $guard : null)
+            ?->getAuthIdentifier();
     }
 
     public function sessionId(Request $request): ?string
@@ -419,10 +428,119 @@ class EmbassyManager
         return null;
     }
 
+    /**
+     * Validate every definition file under embassy.path (recursively):
+     * parse with includes expanded, check placeholder syntax, audience
+     * rules, and every form's route/method/ttl/params against the real
+     * route table. Returns a list of ['key' => page key, 'file' => path].
+     * Throws on the first problem.
+     *
+     * @return list<array{key: string, file: string}>
+     */
+    public function validateDefinitions(?string $onlyKey = null): array
+    {
+        $base = rtrim((string) $this->config->get('embassy.path'), '/');
+        if (! is_dir($base)) {
+            throw new EmbassyConfigException("Embassy path not found: {$base}");
+        }
+
+        if ($onlyKey !== null) {
+            [$pageNode, $filename] = $this->loadPageNode($onlyKey);
+            $this->validatePageNode($pageNode, $filename);
+
+            return [['key' => $onlyKey, 'file' => $filename]];
+        }
+
+        $files = [];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterator as $file) {
+            if ($file->isFile() && str_ends_with($file->getFilename(), '.nyml')) {
+                $files[] = $file->getPathname();
+            }
+        }
+        sort($files);
+
+        $validated = [];
+        foreach ($files as $path) {
+            if (str_starts_with(basename($path), '_')) {
+                continue; // include partial; validated via including pages
+            }
+            $relative = substr($path, strlen($base) + 1, -strlen('.nyml'));
+            $fileKey = str_replace('/', '.', $relative);
+            $tree = Parser::parse($this->readNyml($path, $base), basename($path));
+            foreach ($tree->children as $nodeKey => $pageNode) {
+                if (! $pageNode instanceof Node || ! $pageNode->isBlock()) {
+                    continue;
+                }
+                $this->validatePageNode($pageNode, basename($path));
+                $validated[] = ['key' => $fileKey.'.'.$nodeKey, 'file' => $path];
+            }
+        }
+
+        return $validated;
+    }
+
+    private function validatePageNode(Node $pageNode, string $filename): void
+    {
+        // Placeholder syntax + condition syntax, without needing data.
+        $walk = function (Node $node) use (&$walk, $filename): void {
+            foreach ($node->children as $key => $child) {
+                if (! $child instanceof Node) {
+                    continue;
+                }
+                if ($child->isLeaf()) {
+                    if ($key === 'when' || $key === 'unless') {
+                        \Rupirate\Embassy\Core\Condition::resolve((string) $child->value, [], $child->line, $filename);
+                    } elseif ($key !== 'route' && $key !== 'method' && $key !== 'ttl'
+                        && $key !== 'agent' && $key !== 'options_from' && $key !== 'option_value') {
+                        \Rupirate\Embassy\Core\TextRenderer::render((string) $child->value, [], [
+                            'strict' => false,
+                            'strict_syntax' => true,
+                            'line' => $child->line,
+                            'filename' => $filename,
+                        ]);
+                    }
+                } else {
+                    $walk($child);
+                }
+            }
+        };
+        $walk($pageNode);
+
+        // Every form: route exists, params match the route, method/ttl valid.
+        $forms = function (Node $node) use (&$forms, $filename): void {
+            foreach ($node->children as $key => $child) {
+                if (! $child instanceof Node || $child->isLeaf()) {
+                    continue;
+                }
+                if ($key === 'form') {
+                    \Rupirate\Embassy\Core\FormResolver::resolve($child, [], [
+                        'routes' => $this->routeResolver(),
+                        'strict' => false,
+                        'filename' => $filename,
+                        'default_ttl' => (int) $this->config->get('embassy.token_ttl', 900),
+                    ]);
+                } else {
+                    $forms($child);
+                }
+            }
+        };
+        $forms($pageNode);
+    }
+
     /** @return array{0: Node, 1: string} page node + filename */
     public function loadPageNode(string $key): array
     {
         $parts = explode('.', $key);
+        if (count($parts) < 2
+            || array_filter($parts, fn (string $part) => ! preg_match('/^[A-Za-z0-9_-]+$/', $part)) !== []) {
+            throw new EmbassyConfigException(
+                "Invalid NYML page key '{$key}': expected 'file.node' "
+                ."(e.g. 'customers.show'), optionally nested ('admin.customers.show')."
+            );
+        }
         $nodeKey = array_pop($parts);
         $base = rtrim((string) $this->config->get('embassy.path'), '/');
         $path = $base.'/'.implode('/', $parts).'.nyml';
@@ -448,7 +566,7 @@ class EmbassyManager
     {
         $real = realpath($path);
         $realBase = realpath($base) ?: $base;
-        if ($real === false || ! str_starts_with($real, $realBase)) {
+        if ($real === false || ! str_starts_with($real, rtrim($realBase, '/').'/')) {
             throw new EmbassyConfigException("NYML include path is not allowed: {$path}");
         }
         if (isset($seen[$real])) {
@@ -458,7 +576,25 @@ class EmbassyManager
         $source = file_get_contents($real);
         $lines = preg_split('/\r\n|\r|\n/', $source ?: '') ?: [];
         $out = [];
+        $multilineIndent = null;
         foreach ($lines as $line) {
+            // An include: line inside a | multiline block is literal
+            // content, not a preprocessor directive.
+            if ($multilineIndent !== null) {
+                $indent = strlen($line) - strlen(ltrim($line, ' '));
+                if (trim($line) === '' || $indent >= $multilineIndent) {
+                    $out[] = $line;
+
+                    continue;
+                }
+                $multilineIndent = null;
+            }
+            if (preg_match('/^(\s*)[a-z_][a-z0-9_]*:\s*\|\s*$/', $line, $mm)) {
+                $multilineIndent = strlen($mm[1]) + 2;
+                $out[] = $line;
+
+                continue;
+            }
             if (preg_match('/^(\s*)include:\s*([A-Za-z0-9_.\/-]+)\s*$/', $line, $m)) {
                 $indent = $m[1];
                 $include = str_replace('.', '/', $m[2]);
@@ -524,6 +660,15 @@ class EmbassyManager
             if ($value instanceof Paginator || $value instanceof CursorPaginator) {
                 return $this->normalizePaginator($value, $normalize);
             }
+            if ($value instanceof \DateTimeInterface) {
+                return $value; // date formatter handles it; do not flatten to []
+            }
+            if ($value instanceof \BackedEnum) {
+                return $value->value;
+            }
+            if ($value instanceof \UnitEnum) {
+                return $value->name;
+            }
             if ($value instanceof Arrayable) {
                 $value = $value->toArray();
             }
@@ -531,7 +676,12 @@ class EmbassyManager
                 return array_map($normalize, $value);
             }
             if (is_object($value)) {
-                return $normalize(get_object_vars($value));
+                $vars = get_object_vars($value);
+                if ($vars !== []) {
+                    return $normalize($vars);
+                }
+
+                return $value instanceof \Stringable ? (string) $value : $value;
             }
 
             return $value;

@@ -17,8 +17,9 @@ return [
     |--------------------------------------------------------------------------
     | Signing secret for agent action tokens
     |--------------------------------------------------------------------------
-    | Set EMBASSY_SECRET to a long random string, or leave null to derive
-    | one from APP_KEY (HMAC-SHA256, domain-separated). Rotating the secret
+    | Set EMBASSY_SECRET to a long random string (32+ characters), or
+    | leave null to derive one from APP_KEY (HMAC-SHA256,
+    | domain-separated). Rotating the secret
     | invalidates outstanding agent form tokens (they are short-lived).
     | Rendering an agent form with no secret and no APP_KEY is an error.
     */
@@ -38,8 +39,9 @@ return [
     // Emit the untrusted-data notice at the top of both agent outputs.
     'mark_untrusted' => env('EMBASSY_MARK_UNTRUSTED', true),
 
-    // Default agent action-token lifetime, seconds. Per-form `ttl:` in the
-    // .nyml file overrides this. Write forms should use a shorter TTL.
+    // Default agent action-token lifetime, seconds (1..86400). Per-form
+    // `ttl:` in the .nyml file overrides this. Write forms should use a
+    // shorter TTL.
     'token_ttl' => env('EMBASSY_TOKEN_TTL', 900),
 
     /*
@@ -48,11 +50,22 @@ return [
     |--------------------------------------------------------------------------
     | Cache store used to claim token jtis atomically (Cache::add).
     | MUST be a shared store with atomic add semantics in production
-    | (redis / memcached / database). file/array drivers are a production
-    | config error and will throw when a token is claimed.
+    | (redis / memcached / database / dynamodb). Any other driver
+    | (file/array/session/apc/storage/failover/null/custom) is a
+    | production config error and will throw when a token is claimed,
+    | unless the custom driver is allowlisted below.
     | null = the application's default cache store.
     */
     'claim_store' => env('EMBASSY_CLAIM_STORE'),
+
+    // Extra cache drivers you have verified are shared with atomic
+    // add-if-absent semantics, allowlisted for production claims.
+    'claim_store_trusted_drivers' => [],
+
+    // Auth guard whose user id binds action tokens (sub: user:<id>).
+    // null = the default guard. Set this when agents authenticate via
+    // a non-default guard (e.g. 'sanctum').
+    'guard' => env('EMBASSY_GUARD'),
 
     /*
     |--------------------------------------------------------------------------
@@ -101,8 +114,11 @@ return [
     'default_human' => env('EMBASSY_HUMAN_ADAPTER', 'inertia'),
 
     // Base URL for absolute URLs in the markdown action block.
-    // null = the current request's scheme + host.
-    'base_url' => env('EMBASSY_BASE_URL', env('APP_URL')),
+    // null = the current request's scheme + host (so local serving on
+    // any port emits correct action URLs). Set EMBASSY_BASE_URL in
+    // production when a canonical host must be used regardless of the
+    // request Host header (and configure trusted proxies).
+    'base_url' => env('EMBASSY_BASE_URL'),
 
     // URL offered on a 409 (token already used) so the agent can check the
     // result. String, or null. Per-route check URL can be passed as the 3rd

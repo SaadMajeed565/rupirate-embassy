@@ -25,7 +25,9 @@ class EmbassyFormatMiddleware
     {
         $path = $request->path(); // no leading slash; '/' for root
 
-        if (str_ends_with($path, '.md')) {
+        // Only safe read methods: never rewrite routing for submits.
+        if (in_array($request->getMethod(), ['GET', 'HEAD'], true)
+            && str_ends_with($path, '.md')) {
             $stripped = substr($path, 0, -3);
             // Do not shadow an explicit *.md route.
             $hasExplicitMdRoute = false;
@@ -48,15 +50,23 @@ class EmbassyFormatMiddleware
                 // Re-initialize so Symfony recomputes pathInfo from the new URI
                 // before the router matches. Cookies/files/content preserved.
                 $content = $request->getContent();
+                $headers = $request->headers->all();
                 $request->initialize(
                     $request->query->all(),
                     $request->request->all(),
-                    [],
+                    $request->attributes->all(),
                     $request->cookies->all(),
                     $request->files->all(),
                     $server,
                     $content === '' ? null : $content,
                 );
+                // initialize() rebuilds headers from server vars; restore
+                // any headers earlier middleware set programmatically.
+                foreach ($headers as $name => $values) {
+                    if (! $request->headers->has($name)) {
+                        $request->headers->set($name, $values);
+                    }
+                }
                 $request->attributes->set('embassy_format', 'agent_markdown');
             }
         }
@@ -66,7 +76,7 @@ class EmbassyFormatMiddleware
         // Format depends on UA/Accept/URL suffix: caches must vary on them.
         $vary = collect(explode(',', (string) $response->headers->get('Vary')))
             ->map(fn ($v) => trim($v))->filter()
-            ->merge(['User-Agent', 'Accept'])
+            ->merge(['User-Agent', 'Accept', 'Cookie'])
             ->unique(fn ($v) => strtolower($v))
             ->implode(', ');
         $response->headers->set('Vary', $vary);

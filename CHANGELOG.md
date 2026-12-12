@@ -3,6 +3,10 @@
 ## 0.5.0 — 2026-12-12
 
 ### Added
+- `Embassy` facade (`Rupirate\Embassy`) and middleware-first flow: `embassy.page` middleware + `Embassy::provide($data)` with normal controllers. The old `Negotiate` facade remains as a deprecated alias.
+- Dynamic form options: `options_from:` / `option_value:` / `option_label:` populate select/checkbox/radio options from controller data.
+- `Rupirate\Embassy\Testing\InteractsWithEmbassy` trait for guest agent feature tests (carries the session cookie).
+- Config: `embassy.guard` (token subject guard), `embassy.claim_store_trusted_drivers` (allowlist custom atomic claim drivers).
 - Pagination-aware NYML lists: Laravel paginator/cursor paginator normalization and `pagination:` block rendering.
 - Conditional rendering with `when` / `unless`.
 - Richer form fields/attributes (textarea, checkbox/radio, hidden, file, placeholders/default/help/constraints) and multipart form rendering for file uploads.
@@ -10,6 +14,28 @@
 - `vars:` defaults and path-safe `include:` preprocessing.
 - `embassy:validate` command (`--manifest`) and optional `llms.txt` endpoint config.
 - Per-route `embassy.token` check-url argument.
+
+### Fixed
+- **Security:** a `_embassy_token` in the query string no longer exempts CSRF (only a body token on a route running `embassy.token` does; excluded middleware is honoured).
+- **Security:** agent tokens must bind **all** route parameters; subset/extra-param tokens are rejected.
+- **Security:** production claim-store drivers are allowlisted (`redis`/`memcached`/`database`/`dynamodb`); `session`/`apc`/`storage`/`failover`/`null`/custom drivers now fail closed.
+- **Security:** data values can no longer inject a link through a link label, spoof emphasis (`*`/`~` escaped), split a table column with `|`, or start a list/heading with leading spaces.
+- CSRF exemption now wraps the correct framework class on Laravel 11/12 (`ValidateCsrfToken`) as well as 13 (`PreventRequestForgery`); previously agent submits got 419 on 11/12 outside tests.
+- `embassy.page` without `Embassy::provide($data)` fails closed with 406 for agent/JSON requests instead of silently returning the human page.
+- `vars:` defaults work in the core renderers and are never rendered as content; `when:`/`unless:` work inside audience blocks and reject bare paths.
+- Human-only forms no longer break agent rendering; agent form methods are validated; token `ttl` is bounded (1..86400).
+- `embassy:validate` recurses, expands includes, and checks placeholder/condition syntax and every form against the route table; `--manifest` no longer needs controller data.
+- Markdown action URLs use the request host by default (`EMBASSY_BASE_URL` overrides); they no longer follow a stale `APP_URL`.
+- Glued placeholders (`x:quantity`) are a strict-mode error with the fix in the message.
+- Previous-input echo denies sensitive names by pattern (`new_password`, `otp_code`, `credit_card`, ...) and never echoes nested structures.
+- NYML page keys are validated and definition/include paths cannot escape to a sibling directory; `include:` inside a multiline block is literal.
+
+### Changed (breaking)
+- JSON requests to an endpoint with no `json` channel get 406 instead of the human HTML/Inertia response.
+- Agent forms with `method: GET` (or an unknown method) are rejected; human-only GET forms still work.
+- `Accept: text/html, text/markdown;q=0.1` is treated as human (markdown must be at least as preferred as HTML/JSON).
+- Nested list/form prop keys use dotted paths (`section.invoices`, `section.payment`); top-level keys are unchanged.
+- Data values containing `*` or `~` are backslash-escaped in agent output (golden files with such values change).
 
 ## 0.4.1 — 2026-12-12
 

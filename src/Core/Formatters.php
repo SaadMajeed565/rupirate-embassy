@@ -68,7 +68,7 @@ final class Formatters
             'money' => self::money($value, $args, $path, $line, $filename),
             'date' => self::date($value, $args, $path, $line, $filename),
             'upper' => Compat::upper(Compat::stringify($value, $path, $line, $filename)),
-            'lower' => strtolower(Compat::stringify($value, $path, $line, $filename)),
+            'lower' => mb_strtolower(Compat::stringify($value, $path, $line, $filename), 'UTF-8'),
             'title' => Compat::title(Compat::stringify($value, $path, $line, $filename)),
             'default' => self::defaultValue($value, $args),
             'count' => (string) self::countValue($value),
@@ -237,11 +237,14 @@ final class Formatters
         if (is_bool($value)) {
             return $value ? 1.0 : 0.0;
         }
-        if (is_int($value) || is_float($value)) {
+        if (is_int($value)) {
             return (float) $value;
         }
         if (is_string($value) && is_numeric(trim($value))) {
-            return (float) trim($value);
+            $value = (float) trim($value);
+        }
+        if (is_float($value) && is_finite($value)) {
+            return $value;
         }
 
         throw new NymlError(

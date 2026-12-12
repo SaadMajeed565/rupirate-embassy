@@ -3,6 +3,7 @@
 namespace Rupirate\Embassy;
 
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
@@ -11,6 +12,7 @@ use Rupirate\Embassy\Console\ValidateNymlCommand;
 use Rupirate\Embassy\Http\Controllers\LlmsController;
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
 use Rupirate\Embassy\Http\Middleware\EmbassyPageMiddleware;
+use Rupirate\Embassy\Http\Middleware\Concerns\EmbassyCsrfExemption;
 use Rupirate\Embassy\Http\Middleware\EmbassyTokenMiddleware;
 
 class EmbassyServiceProvider extends ServiceProvider
@@ -82,28 +84,44 @@ class EmbassyServiceProvider extends ServiceProvider
             return;
         }
         $path = (string) $this->app['config']->get('embassy.llms.path', '/llms.txt');
+        if (! preg_match('#^/[A-Za-z0-9/_.-]*$#', $path)) {
+            if (function_exists('logger')) {
+                logger()->warning("embassy.llms.path '{$path}' is not a plain absolute path; llms.txt route not registered.");
+            }
+
+            return;
+        }
         $this->app['router']->get($path, LlmsController::class)
             ->name('embassy.llms');
     }
 
     private function registerCsrfExemption(): void
     {
-        if (! method_exists(VerifyCsrfToken::class, 'except')) {
-            return;
-        }
-
         $callback = function (Request $request): bool {
-            if (! $request->input('_embassy_token')) {
+            // Mirror EmbassyTokenMiddleware exactly: the token must be a
+            // non-empty string in the request BODY. A token in the query
+            // string must never exempt CSRF — the token middleware would
+            // not see it, and the controller would run unchecked.
+            $token = $request->request->get('_embassy_token');
+            if (! is_string($token) || $token === '') {
                 return false;
             }
             $route = $request->route();
             if (! $route) {
                 return false;
             }
+            $matches = static fn (mixed $middleware): bool => is_string($middleware)
+                && ($middleware === 'embassy.token'
+                    || str_starts_with($middleware, 'embassy.token:')
+                    || $middleware === EmbassyTokenMiddleware::class
+                    || str_starts_with($middleware, EmbassyTokenMiddleware::class.':'));
+            foreach ($route->excludedMiddleware() as $middleware) {
+                if ($matches($middleware)) {
+                    return false; // embassy.token removed from this route
+                }
+            }
             foreach ($route->gatherMiddleware() as $middleware) {
-                if (is_string($middleware)
-                    && (str_starts_with($middleware, 'embassy.token')
-                        || str_starts_with($middleware, EmbassyTokenMiddleware::class))) {
+                if ($matches($middleware)) {
                     return true;
                 }
             }
@@ -111,82 +129,72 @@ class EmbassyServiceProvider extends ServiceProvider
             return false;
         };
 
-        // Laravel 13's ExcludesPaths::inExceptArray() trims each entry as a string,
-        // so Closure exceptions break request handling. Wrap the framework middleware
-        // to support callables; also avoid static except() when callables are unsafe.
-        $wrap = function ($middleware, $app) use ($callback) {
-            if (isset($middleware->embassyCsrfExemption)) {
-                return $middleware;
-            }
-
-            return new class($app, $app['encrypter'], $callback, $middleware) extends PreventRequestForgery
-            {
-                public bool $embassyCsrfExemption = true;
-
-                private $embassyCallback;
-
-                private array $embassyInnerExcept = [];
-
-                public function __construct($app, $encrypter, $callback, $inner)
-                {
-                    parent::__construct($app, $encrypter);
-                    $this->embassyCallback = $callback;
-                    $this->embassyInnerExcept = $inner->getExcludedPaths();
-                    $this->except = $this->embassyInnerExcept;
-                    if (property_exists($inner, 'addHttpCookie')) {
-                        $this->addHttpCookie = $inner->addHttpCookie;
-                    }
-                }
-
-                public function getExcludedPaths()
-                {
-                    return array_values(array_unique(array_merge(
-                        $this->embassyInnerExcept,
-                        $this->except ?? [],
-                        self::$neverVerify ?? []
-                    )));
-                }
-
-                protected function inExceptArray($request)
-                {
-                    if (($this->embassyCallback)($request)) {
-                        return true;
-                    }
-
-                    foreach ($this->getExcludedPaths() as $except) {
-                        if (is_callable($except)) {
-                            if ($except($request)) {
-                                return true;
-                            }
-
-                            continue;
-                        }
-
-                        if ($except !== '/') {
-                            $except = trim((string) $except, '/');
-                        }
-
-                        if ($request->fullUrlIs($except) || $request->is($except)) {
-                            return true;
-                        }
-                    }
-
-                    return false;
-                }
-            };
-        };
-
-        $this->app->extend(PreventRequestForgery::class, $wrap);
-
-        if ($this->app->resolved(PreventRequestForgery::class)) {
-            $resolved = $this->app->make(PreventRequestForgery::class);
-            $this->app->instance(
-                PreventRequestForgery::class,
-                $wrap($resolved, $this->app)
-            );
+        // The framework CSRF middleware class differs per Laravel
+        // version: PreventRequestForgery (13), ValidateCsrfToken
+        // (11/12 web group, extends VerifyCsrfToken). Wrap every base
+        // class that exists; wrapping a non-existent class would
+        // silently leave agent submits failing CSRF (419).
+        // Static except() with a Closure is not usable: the framework
+        // trims exclusion entries as strings.
+        $bases = [];
+        if (class_exists(PreventRequestForgery::class)) {
+            $bases[] = PreventRequestForgery::class;
+        }
+        if (class_exists(ValidateCsrfToken::class)) {
+            $bases[] = ValidateCsrfToken::class;
+        }
+        if (class_exists(VerifyCsrfToken::class)
+            && ! in_array(VerifyCsrfToken::class, $bases, true)) {
+            $bases[] = VerifyCsrfToken::class;
         }
 
-        // Rely on the container wrapper above. Avoid static except() with closures
-        // because some framework versions trim/stringify exclusion entries.
+        foreach ($bases as $base) {
+            $wrap = function ($middleware, $app) use ($callback, $base) {
+                if (isset($middleware->embassyCsrfExemption)) {
+                    return $middleware;
+                }
+
+                // One anonymous subclass per base class; behaviour is
+                // shared through the EmbassyCsrfExemption trait.
+                $wrapper = match ($base) {
+                    PreventRequestForgery::class => new class($app, $app['encrypter'], $callback, $middleware) extends PreventRequestForgery
+                    {
+                        use EmbassyCsrfExemption;
+
+                        public function __construct($app, $encrypter, $callback, $inner)
+                        {
+                            $this->embassyInit($app, $encrypter, $callback, $inner);
+                        }
+                    },
+                    ValidateCsrfToken::class => new class($app, $app['encrypter'], $callback, $middleware) extends ValidateCsrfToken
+                    {
+                        use EmbassyCsrfExemption;
+
+                        public function __construct($app, $encrypter, $callback, $inner)
+                        {
+                            $this->embassyInit($app, $encrypter, $callback, $inner);
+                        }
+                    },
+                    default => new class($app, $app['encrypter'], $callback, $middleware) extends VerifyCsrfToken
+                    {
+                        use EmbassyCsrfExemption;
+
+                        public function __construct($app, $encrypter, $callback, $inner)
+                        {
+                            $this->embassyInit($app, $encrypter, $callback, $inner);
+                        }
+                    },
+                };
+
+                return $wrapper;
+            };
+
+            $this->app->extend($base, $wrap);
+
+            if ($this->app->resolved($base)) {
+                $resolved = $this->app->make($base);
+                $this->app->instance($base, $wrap($resolved, $this->app));
+            }
+        }
     }
 }

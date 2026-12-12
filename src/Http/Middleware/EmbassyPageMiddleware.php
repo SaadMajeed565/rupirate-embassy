@@ -22,9 +22,13 @@ class EmbassyPageMiddleware
      *   Route::middleware(['embassy.format', 'embassy.page:customers.show'])
      *       ->get('/customers/{customer}', fn (Customer $c) => Inertia::render('Customers/Show', $data));
      *
-     * - Agent request => NYML from response data / request('embassy.data') / view props.
+     * - Agent request => NYML from data passed via Embassy::provide($data).
      * - JSON request (and json channel enabled) => JSON from data.
      * - Normal human request => original response passes through (Inertia/view/etc. untouched).
+     * - Agent/JSON request with no Embassy::provide($data) fails closed
+     *   with 406 instead of silently returning the human page (which
+     *   would expose human-only content to agents). Redirects and error
+     *   responses pass through untouched.
      */
     public function handle(Request $request, Closure $next, ?string $key = null, string ...$params): SymfonyResponse
     {
@@ -51,19 +55,33 @@ class EmbassyPageMiddleware
             return $response;
         }
 
-        $data = $this->extractExplicitData($request);
-        if ($data === null) {
-            // Fail closed: require Embassy::provide($data) for agent/JSON negotiation.
-            return $response;
-        }
-
-        $channels = $this->channels($request, $key, $params);
-
         // For JSON requests with an existing JSON response, keep the original response
         // unless the route explicitly configured a json transform.
         if ($isJson && $response instanceof JsonResponse && ! $this->hasExplicitJsonChannel($request, $key, $params)) {
             return $response;
         }
+
+        $data = $this->extractExplicitData($request);
+        if ($data === null) {
+            if ($response->isRedirect()) {
+                return $response;
+            }
+            // Fail closed: require Embassy::provide($data) for
+            // agent/JSON negotiation. Returning the human response
+            // would silently serve human-only content to agents.
+            if (function_exists('logger')) {
+                logger()->warning(
+                    "embassy.page: {$format} request to '{$key}' had no Embassy::provide() data; returning 406."
+                );
+            }
+            $message = 'This page is not available in the requested format.';
+
+            return $isJson
+                ? new JsonResponse(['message' => $message], 406)
+                : new SymfonyResponse($message."\n", 406, ['Content-Type' => 'text/plain; charset=utf-8']);
+        }
+
+        $channels = $this->channels($request, $key, $params);
 
         $result = $this->embassy->page($key, $data, $channels);
 

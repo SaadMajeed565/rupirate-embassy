@@ -65,6 +65,7 @@ Rules:
 - The first `:` separates key and value.
 - Text after `:` (and one space) is the value.
 - Values are raw text (no quotes needed).
+- `//` starts a comment only at the start of a line; `title: Hello // note` keeps `// note` in the value.
 
 ### Leaf and block
 
@@ -72,8 +73,8 @@ Rules:
 - **Block**: `key:` followed by indented children
 
 ```nyml
-title: Hello            // leaf
-customer:               // block
+title: Hello
+customer:
   name: Acme
   balance: 1200
 ```
@@ -109,6 +110,7 @@ Syntax:
 - Starts with `:`
 - Name: `[a-z_][a-z0-9_]*` with optional dot segments (`:customer.profile.email`, `:items.0.name`)
 - May include formatter chain: `:customer.balance|number`
+- A placeholder must be preceded by a space or one of `([{#"'>=/` (or start of line), so `12:30`, `https://…`, and `Balance due:` are literal text. A glued placeholder like `x:quantity` is an error in strict mode — write `x :quantity`.
 
 Escaping:
 - `::name` renders a literal `:name`.
@@ -163,8 +165,8 @@ Available formatters:
 | `default(value)` | `:name|default(Guest)` | Fallback when empty/null/false |
 | `count` | `:items|count` | Count items/characters |
 | `bool` | `:active|bool` | `true` or `false` |
-| `json` | `:payload|json` | JSON string |
-| `raw` | `:html|raw` | Skip value escaping |
+| `json` | `:payload|json` | JSON string (escaped like other values; add `\|raw` for literal JSON) |
+| `raw` | `:html|raw` | Skip value escaping (trusted content only) |
 
 Notes:
 - Unknown formatter names are errors.
@@ -180,7 +182,7 @@ help: Read the [refund policy](/refunds) before recording a payment.
 guide: Open the [billing guide](/docs/billing "Billing guide").
 ```
 
-Links use normal markdown link syntax: `[label](url)` or `[label](url "title")`.
+Links use markdown link syntax: `[label](url)`. Link titles (`[label](url "title")`) are not supported and render literally. Only `http`/`https`/`mailto`/`tel` and site-relative (`/…`, `#…`, `?…`) URLs are kept; anything else (including `javascript:` and protocol-relative `//host`) becomes `#`.
 
 ## Conditionals (`when` / `unless`)
 
@@ -199,7 +201,8 @@ inactive:
 Rules:
 - `when` shows the block only when the value is truthy.
 - `unless` shows the block only when the value is not truthy.
-- Use a placeholder (`:path`) or a literal (`true`, `false`, `1`, `0`, `yes`, `no`, etc.).
+- Use a placeholder (`:path`) or a literal (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`). A bare path without the leading `:` (for example `when: customer.overdue`) is an error, never silently truthy.
+- Conditionals work on any block, including a form block and inside `human_only:` / `agent_only:`.
 
 ## Lists (`each`)
 
@@ -262,8 +265,8 @@ payment:
 - `agent` — whether the form is exposed to agent output (`true`/`false`).
 - `route` — route/action name (not a literal URL).
 - `params` — route parameters map.
-- `method` — HTTP method (for example `POST`).
-- `ttl` — token lifetime in seconds.
+- `method` — HTTP method. Agent forms (`agent: true`) must use `POST`, `PUT`, `PATCH`, or `DELETE`; human-only forms may also use `GET`.
+- `ttl` — token lifetime in seconds, 1 to 86400.
 - `fields` — field definitions.
 - `submit` — submit label.
 
@@ -311,6 +314,24 @@ method:
 
 `options` is a map of value -> label.
 
+### Dynamic options
+
+Populate options from controller data:
+
+```nyml
+product_id:
+  label: Product
+  type: select
+  options_from: :products
+  option_value: id
+  option_label: :name (Rs :price|number)
+```
+
+- `options_from` — data path to a list of items.
+- `option_value` — item field used as the option value (default `id`, then `value`).
+- `option_label` — placeholder template rendered per item (default: the item's `name`/`label`/`title`, then the value).
+- Static `options:` and `options_from:` can be combined (static first). At most 1000 dynamic options.
+
 ## Audience blocks
 
 Use audience blocks when content differs by audience.
@@ -347,7 +368,7 @@ show:
   balance: Balance due: :currency :customer.balance|number
 ```
 
-`vars`/`let` values are used as defaults when data does not provide the key.
+`vars`/`let` values are used as defaults when data does not provide the key. The `vars:` block itself is never rendered. It belongs at the top level of a page node.
 
 ## Includes
 
@@ -361,8 +382,9 @@ show:
 
 Notes:
 - `include:` is a preprocessor line.
-- Dots can be used as path separators (`shared.header`).
+- Dots can be used as path separators (`shared.header` reads `shared/header.nyml` under the definitions path; the `.nyml` extension is added for you).
 - Included content is indented to match the include location.
+- Includes must stay inside the definitions path; cycles are an error. An `include:` line inside a `|` multiline block is literal text.
 
 ## Comments
 

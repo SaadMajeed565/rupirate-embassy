@@ -9,6 +9,7 @@
 - `src/EmbassyManager.php` — core negotiation/render orchestration.
 - `src/Http/Middleware/` — `EmbassyFormatMiddleware` (`.md`), `EmbassyPageMiddleware` (middleware-first negotiation), `EmbassyTokenMiddleware` (signed token submit flow).
 - `src/Core/` — NYML parser/renderers/form/token/escape logic. Keep behavior compatible with existing tests/goldens.
+- `src/Testing/` — `InteractsWithEmbassy` feature-test trait. `src/Facades/Negotiate.php` — deprecated pre-0.5 facade alias.
 - `config/embassy.php` — package config/defaults.
 - `tests/Core` — parser/renderer/golden/core behavior. `tests/Feature` — Laravel integration.
 
@@ -17,6 +18,7 @@
 - Prefer middleware-first DX (`embassy.format`, `embassy.page`, `embassy.token`); do not force `Embassy::page()` in controllers. `Embassy::page()` is an explicit opt-in API only.
 - Keep controllers normal Laravel responses (`Inertia::render()`, `view()`, JSON). When using `embassy.page` middleware, call `Embassy::provide($data)` explicitly; middleware must not scrape response payloads.
 - Never make format detection an auth decision. Preserve escaping/safe-URL/untrusted-data behavior.
+- CSRF exemption: body `_embassy_token` only, only on routes running `embassy.token`; wrap the framework CSRF class for the Laravel version (PreventRequestForgery 13, ValidateCsrfToken 11/12).
 - Do not break NYML compatibility/golden expectations unless intentionally updating spec and tests.
 
 ## README / docs writing style (lock this)

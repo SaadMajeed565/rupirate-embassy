@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Route;
 // Same controller serves humans and agents. Embassy selects format:
 // browser -> normal app response, AI user-agent -> agent HTML,
 // /customers/42.md or Accept: text/markdown -> agent markdown.
-Route::middleware(['embassy.format', 'embassy.page:customers.show'])
+Route::middleware(['auth', 'embassy.page:customers.show'])
     ->get('/customers/{customer}', [CustomerController::class, 'show'])
     ->name('customers.show');
 

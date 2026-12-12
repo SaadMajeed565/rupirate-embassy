@@ -19,7 +19,8 @@
     "extra": {
         "laravel": {
             "aliases": {
-                "Embassy": "Rupirate\\Embassy"
+                "Embassy": "Rupirate\\Embassy",
+                "Negotiate": "Rupirate\\Embassy\\Facades\\Negotiate"
             },
             "providers": [
                 "Rupirate\\Embassy\\EmbassyServiceProvider"
@@ -52,6 +53,7 @@
     },
     "require-dev": {
         "inertiajs/inertia-laravel": "^1.0|^2.0",
+        "laravel/pint": "^1.0",
         "orchestra/testbench": "^9.0|^10.0|^11.0",
         "phpunit/phpunit": "^11.0"
     },

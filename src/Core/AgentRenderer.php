@@ -69,6 +69,16 @@ class AgentRenderer
         $tokenTtl = $opts['token_ttl'] ?? $opts['tokenTtl'] ?? null;
 
         AudienceValidator::validate($pageNode, $filename);
+        $data = self::withVars($pageNode, $data);
+        if (! Condition::visible($pageNode, $data, $filename)) {
+            $notice = $markUntrusted
+                ? ($format === 'html'
+                    ? '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>'
+                    : Nyml::UNTRUSTED_NOTICE)
+                : null;
+
+            return ($notice !== null ? $notice."\n" : "\n");
+        }
 
         $blocks = [];
         $emitText = static function (string $value, ?int $line) use (&$blocks, $data, $strict, $filename, $format): void {
@@ -85,43 +95,9 @@ class AgentRenderer
             }
         };
 
-        $isTruthy = static function (mixed $value): bool {
-            if (is_bool($value)) {
-                return $value;
-            }
-            if ($value === null || $value === '' || $value === [] || $value === 0 || $value === '0') {
-                return false;
-            }
-
-            return true;
-        };
-        $resolveCond = static function (string $expr) use ($data, $filename): mixed {
-            $expr = trim($expr);
-            if (str_starts_with($expr, ':')) {
-                return TextRenderer::resolve(substr($expr, 1), [$data], null, false, $filename);
-            }
-            $lower = strtolower($expr);
-
-            return match ($lower) {
-                'true','1','yes','on' => true, 'false','0','no','off','null','~','' => false, default => $expr
-            };
-        };
-        $visible = static function (Node $node) use ($isTruthy, $resolveCond): bool {
-            $when = $node->get('when');
-            if ($when instanceof Node && $when->isLeaf() && ! $isTruthy($resolveCond((string) $when->value))) {
-                return false;
-            }
-            $unless = $node->get('unless');
-            if ($unless instanceof Node && $unless->isLeaf() && $isTruthy($resolveCond((string) $unless->value))) {
-                return false;
-            }
-
-            return true;
-        };
-
         $walk = function (Node $node) use (
             &$walk, &$blocks, $emitText, $data, $strict, $filename, $format,
-            $secret, $routes, $baseUrl, $tokenTtl, $opts, $visible,
+            $secret, $routes, $baseUrl, $tokenTtl, $opts,
         ): void {
             // Audience blocks render in file position: agent_only:
             // content is included in place, human_only: is left out of
@@ -129,20 +105,30 @@ class AgentRenderer
             // form inside agent_only: still needs agent: true
             // (default-deny unchanged).
             foreach ($node->children as $key => $child) {
-                if ($key === 'human_only' || $key === 'when' || $key === 'unless') {
+                if ($key === 'human_only' || $key === 'when' || $key === 'unless'
+                    || $key === 'vars' || $key === 'let') {
                     continue;
                 }
                 if ($key === 'agent_only') {
-                    $walk($child);
+                    if (Condition::visible($child, $data, $filename)) {
+                        $walk($child);
+                    }
 
                     continue;
                 }
-                if (! $visible($child)) {
+                if (! Condition::visible($child, $data, $filename)) {
                     continue;
                 }
                 if ($child->isLeaf()) {
                     $emitText((string) $child->value, $child->line);
                 } elseif ($key === 'form') {
+                    // Default-deny first: a human-only form must not
+                    // break agent rendering via its route/params.
+                    $agentNode = $child->get('agent');
+                    if (! $agentNode instanceof Node || ! $agentNode->isLeaf()
+                        || strtolower((string) $agentNode->value) !== 'true') {
+                        continue;
+                    }
                     $resolved = FormResolver::resolve($child, $data, [
                         'routes' => $routes,
                         'strict' => $strict,
@@ -263,7 +249,7 @@ class AgentRenderer
         $output = implode("\n", $blocks)."\n";
         if ($format === 'markdown') {
             $output = preg_replace_callback(
-                '/\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
+                '/\[((?:\\.|[^\]])+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
                 static fn (array $m): string => '['.$m[1].']('.SafeUrl::sanitize(Escaper::unescapeHtml($m[2])).')',
                 $output,
             ) ?? $output;
@@ -273,13 +259,35 @@ class AgentRenderer
     }
 
     /**
+     * vars:/let: defaults from the page node, merged under caller data.
+     * The vars block itself is never rendered.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public static function withVars(Node $pageNode, array $data): array
+    {
+        $vars = $pageNode->get('vars') ?? $pageNode->get('let');
+        if (! $vars instanceof Node || ! $vars->isBlock()) {
+            return $data;
+        }
+        foreach ($vars->children as $key => $child) {
+            if (! array_key_exists($key, $data) && $child instanceof Node && $child->isLeaf()) {
+                $data[$key] = $child->value;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
      * Minimal markdown inline -> HTML for authored template text.
      * Data values were already escaped by TextRenderer.
      */
     public static function inlineHtml(string $text): string
     {
         $text = preg_replace_callback(
-            '/(*UCP)(?<!\\\\)\\[([^\\]]+)\\]\\(((?:[^()\\s]|\\([^)]*\\))*)\\)/u',
+            '/(*UCP)(?<!\\\\)\\[((?:\\\\.|[^\\]])+)\\]\\(((?:[^()\\s]|\\([^)]*\\))*)\\)/u',
             static fn (array $m): string => '<a href="'
                 .Escaper::html(SafeUrl::sanitize(Escaper::unescapeHtml($m[2])))
                 .'">'.$m[1].'</a>',
@@ -288,7 +296,11 @@ class AgentRenderer
         $text = preg_replace('/(?<!\\\\)\\*\\*([^*]+)\\*\\*/u', '<strong>$1</strong>', $text) ?? $text;
         $text = preg_replace('/(?<!\\\\)`([^`]+)`/u', '<code>$1</code>', $text) ?? $text;
         // Unescape markdown punctuation that was escaped for agent markdown safety.
-        $text = str_replace(['\\\\`', '\\\\[', '\\\\]', '\\\\|', '\\\\\\\\'], ['`', '[', ']', '|', '\\\\'], $text);
+        $text = str_replace(
+            ['\\`', '\\[', '\\]', '\\|', '\\*', '\\~', '\\\\'],
+            ['`', '[', ']', '|', '*', '~', '\\'],
+            $text,
+        );
 
         return $text;
     }
@@ -352,10 +364,18 @@ class AgentRenderer
     /** @param list<string> $rows */
     private static function tableHtml(array $rows): string
     {
-        $cells = static fn (string $row): array => array_map(
-            static fn (string $c): string => trim($c),
-            explode('|', trim($row, '|')),
-        );
+        $cells = static function (string $row): array {
+            $row = trim($row);
+            $row = str_starts_with($row, '|') ? substr($row, 1) : $row;
+            $row = str_ends_with($row, '|') && ! str_ends_with($row, '\\|')
+                ? substr($row, 0, -1)
+                : $row;
+
+            return array_map(
+                static fn (string $c): string => trim($c),
+                preg_split('/(?<!\\\\)\|/', $row) ?: [],
+            );
+        };
         $out = ['<table>'];
         $body = $rows;
         if (count($rows) >= 2 && preg_match('/^[|\s:\-]+$/', $rows[1])) {

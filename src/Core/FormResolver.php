@@ -62,7 +62,20 @@ final class FormResolver
             );
         }
 
-        $method = strtoupper(self::scalarString($form['method'] ?? 'POST'));
+        $method = strtoupper(trim(self::scalarString($form['method'] ?? 'POST')));
+        $agentForm = strtolower(self::scalarString($form['agent'] ?? '')) === 'true';
+        $allowedMethods = $agentForm
+            ? ['POST', 'PUT', 'PATCH', 'DELETE']
+            : ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+        if (! in_array($method, $allowedMethods, true)) {
+            throw new NymlError(
+                'form method must be one of '.implode(', ', $allowedMethods)
+                .($agentForm ? ' for agent forms (a GET agent form would put the one-time token in the URL)' : '')
+                .', got '.Compat::pyRepr($method),
+                $formNode->get('method')?->line ?? $routeLine,
+                $filename,
+            );
+        }
 
         $params = [];
         $paramsNode = $formNode->get('params');
@@ -82,8 +95,8 @@ final class FormResolver
                     'filename' => $filename,
                 ]);
                 $params[$pname] = str_replace(
-                    ['\\|', '\\[', '\\]', '\\`', '\\\\'],
-                    ['|', '[', ']', '`', '\\'],
+                    ['\\|', '\\[', '\\]', '\\`', '\\*', '\\~', '\\\\'],
+                    ['|', '[', ']', '`', '*', '~', '\\'],
                     Escaper::unescapeHtml($rendered),
                 );
             }
@@ -138,6 +151,14 @@ final class FormResolver
             $ttl = isset($options['default_ttl']) && $options['default_ttl'] !== null
                 ? (int) $options['default_ttl']
                 : Nyml::DEFAULT_TOKEN_TTL;
+            if ($ttl <= 0 || $ttl > ActionToken::MAX_TTL) {
+                throw new NymlError(
+                    'default token ttl must be between 1 and '.ActionToken::MAX_TTL
+                    ." seconds, got {$ttl} (check embassy.token_ttl / EMBASSY_TOKEN_TTL)",
+                    $routeLine,
+                    $filename,
+                );
+            }
         } else {
             $ttlString = self::scalarString($ttlRaw);
             if (! preg_match('/^\s*[+-]?\d+\s*$/', $ttlString)) {
@@ -148,8 +169,12 @@ final class FormResolver
                 );
             }
             $ttl = (int) trim($ttlString);
-            if ($ttl <= 0) {
-                throw new NymlError('form ttl must be positive seconds', $routeLine, $filename);
+            if ($ttl <= 0 || $ttl > ActionToken::MAX_TTL) {
+                throw new NymlError(
+                    'form ttl must be between 1 and '.ActionToken::MAX_TTL.' seconds',
+                    $routeLine,
+                    $filename,
+                );
             }
         }
 
@@ -200,6 +225,12 @@ final class FormResolver
                     ];
                 }
             }
+            if (isset($fnode['options_from'])) {
+                $field['options'] = array_merge(
+                    $field['options'] ?? [],
+                    self::dynamicOptions($fnode, $data, $strict, $filename),
+                );
+            }
             $fields[] = $field;
         }
 
@@ -222,6 +253,104 @@ final class FormResolver
     public static function resolveForm(Node $formNode, array $data, array $options = []): array
     {
         return self::resolve($formNode, $data, $options);
+    }
+
+    /**
+     * Dynamic select/checkbox/radio options from controller data:
+     *
+     *   product_id:
+     *     type: select
+     *     options_from: :products
+     *     option_value: id
+     *     option_label: :name (Rs :price|number)
+     *
+     * option_value defaults to 'id', then 'value'. option_label is a
+     * placeholder template rendered per item; it defaults to the
+     * item's 'name'/'label' field, then the value itself.
+     *
+     * @param array<string, mixed> $fnode
+     * @param array<string, mixed> $data
+     * @return list<array{value: string, label: string, label_template: string}>
+     */
+    private static function dynamicOptions(array $fnode, array $data, bool $strict, ?string $filename): array
+    {
+        $from = trim(self::scalarString($fnode['options_from']));
+        $path = str_starts_with($from, ':') ? substr($from, 1) : $from;
+        if (! preg_match('/^[a-z_][a-z0-9_]*(?:\.(?:[a-z0-9_]+|[0-9]+))*$/', $path)) {
+            throw new NymlError(
+                "options_from must be a data path like :products, got '{$from}'",
+                null,
+                $filename,
+            );
+        }
+        $items = TextRenderer::resolve($path, [$data], null, $strict, $filename);
+        if ($items === null) {
+            return [];
+        }
+        $items = HumanProps::items($items);
+        if (count($items) > 1000) {
+            throw new NymlError(
+                "options_from :{$path} has more than 1000 items; paginate or filter the data first",
+                null,
+                $filename,
+            );
+        }
+        $valueKey = isset($fnode['option_value'])
+            ? trim(self::scalarString($fnode['option_value']))
+            : null;
+        $labelTemplate = isset($fnode['option_label'])
+            ? self::scalarString($fnode['option_label'])
+            : null;
+
+        $options = [];
+        foreach ($items as $item) {
+            $value = null;
+            foreach (array_filter([$valueKey, 'id', 'value']) as $key) {
+                if (Compat::scopeHas($item, $key)) {
+                    $value = Compat::scopeGet($item, $key);
+                    break;
+                }
+            }
+            if ($value === null || is_array($value) || is_object($value)) {
+                if ($strict) {
+                    throw new NymlError(
+                        "options_from :{$path} item has no scalar '".($valueKey ?? 'id')."' value",
+                        null,
+                        $filename,
+                    );
+                }
+                continue;
+            }
+            if ($labelTemplate !== null) {
+                $label = TextRenderer::render($labelTemplate, $data, [
+                    'item' => $item,
+                    'strict' => $strict,
+                    'filename' => $filename,
+                    'escape_values' => false,
+                ]);
+                $template = $labelTemplate;
+            } else {
+                $label = null;
+                foreach (['name', 'label', 'title'] as $key) {
+                    if (Compat::scopeHas($item, $key)) {
+                        $label = Compat::scopeGet($item, $key);
+                        break;
+                    }
+                }
+                $label = $label === null ? Compat::pyStr($value) : Compat::pyStr($label);
+                $template = $label;
+            }
+            $options[] = [
+                'value' => Compat::pyStr($value),
+                'label' => $label,
+                'label_template' => $template,
+                // Label already resolved per item; human props must not
+                // re-render it against page data.
+                'dynamic' => true,
+            ];
+        }
+
+        return $options;
     }
 
     private static function scalarString(mixed $value): string

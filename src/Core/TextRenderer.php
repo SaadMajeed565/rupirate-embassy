@@ -65,6 +65,9 @@ class TextRenderer
         $filename = $options['filename'] ?? null;
         $escapeValues = $options['escape_values'] ?? $options['escapeValues'] ?? true;
         $format = $options['format'] ?? null;
+        // Syntax linting is separate from missing-data strictness so
+        // tooling (embassy:validate) can check syntax without data.
+        $strictSyntax = $options['strict_syntax'] ?? $strict;
 
         $scopes = [];
         if ($item !== null) {
@@ -75,6 +78,9 @@ class TextRenderer
         $outLines = [];
         foreach (explode("\n", $text) as $offset => $textLine) {
             $curLine = $line !== null ? $line + $offset : null;
+            if ($strictSyntax) {
+                self::lintLine($textLine, $curLine, $filename);
+            }
             $pattern = str_starts_with(ltrim($textLine), '|')
                 ? self::tablePattern()
                 : self::pattern();
@@ -126,7 +132,7 @@ class TextRenderer
                         // Prevent user-controlled values from creating markdown/HTML block
                         // structure when a placeholder is rendered at line start.
                         if (($pre ?? '') === '' && $out !== '') {
-                            if (preg_match('/^(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s|~~~|```|---+\s*$|\*\*\*+\s*$|___+\s*$|=+\s*$)/u', $out) === 1) {
+                            if (preg_match('/^\s*(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s|~~~|```|---+\s*$|\*\*\*+\s*$|___+\s*$|=+\s*$)/u', $out) === 1) {
                                 $out = "\u{200B}".$out;
                             }
                         }
@@ -153,6 +159,37 @@ class TextRenderer
     public static function renderText(string $text, array $data, array $options = []): string
     {
         return self::render($text, $data, $options);
+    }
+
+    /**
+     * Strict-mode syntax lint: a placeholder glued to a word character
+     * ('x:quantity') never matches the placeholder grammar and would
+     * render literally with no error. Flag it with the fix. Times
+     * (12:30), URLs (https://), and '::name' escapes do not match.
+     */
+    private static function lintLine(string $textLine, ?int $line, ?string $filename): void
+    {
+        if (! preg_match_all('/([A-Za-z0-9_]):([a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*)/', $textLine, $matches, PREG_OFFSET_CAPTURE)) {
+            return;
+        }
+        foreach ($matches[0] as $i => [$full, $offset]) {
+            // A colon inside a URL token (https://host/path:thing) is
+            // literal text, not a glued placeholder.
+            $before = substr($textLine, 0, $offset);
+            $tokenStart = max(strrpos($before, ' '), strrpos($before, '('), strrpos($before, '['));
+            $token = $tokenStart === false ? $before : substr($before, $tokenStart + 1);
+            if (str_contains($token, '://')) {
+                continue;
+            }
+            $glued = $matches[1][$i][0];
+            $name = $matches[2][$i][0];
+            throw new NymlError(
+                "placeholder ':{$name}' is glued to '{$glued}' and would render literally; "
+                ."write '{$glued} :{$name}' (with a space) or escape it as '::{$name}'",
+                $line,
+                $filename,
+            );
+        }
     }
 
     /**

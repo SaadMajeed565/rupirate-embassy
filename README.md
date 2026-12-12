@@ -21,6 +21,7 @@ See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
 | Normal browser | Your normal controller response |
 | AI user-agent (`GPTBot`, `ClaudeBot`, etc.) | Agent HTML/markdown from your `.nyml` |
 | `Accept: text/markdown` or `/page.md` | Agent markdown |
+| `Accept: application/json` (json channel configured) | JSON |
 
 > Visitor detection only chooses format. It never authorizes data/actions. Your normal `authorize()`, auth middleware, validation, and policies still protect the request.
 
@@ -42,12 +43,13 @@ Set `.env`:
 ```env
 EMBASSY_SECRET=put-a-long-random-secret-here
 EMBASSY_HUMAN_ADAPTER=inertia   # inertia | blade | livewire | html
-EMBASSY_CLAIM_STORE=redis       # production: redis | memcached | database
+EMBASSY_CLAIM_STORE=redis       # production: redis | memcached | database | dynamodb
+# EMBASSY_BASE_URL=https://app.test   # optional canonical host for markdown action URLs
 ```
 
 Notes:
-- `EMBASSY_SECRET` should be stable. If missing, app key is used.
-- In production, claim store must be shared/atomic (`redis`, `memcached`, `database`). Do not use `file`/`array`.
+- `EMBASSY_SECRET` should be stable and 32+ characters. If missing, a secret is derived from `APP_KEY`.
+- In production, the claim store must be shared/atomic (`redis`, `memcached`, `database`, `dynamodb`). Any other driver (`file`, `array`, `session`, `apc`, ...) is a config error and throws. A verified custom atomic driver can be allowlisted via `embassy.claim_store_trusted_drivers`.
 
 ## 2. Add `.md` middleware
 
@@ -155,7 +157,7 @@ class CustomerController extends Controller
 ```php
 use App\Http\Controllers\CustomerController;
 
-Route::middleware(['auth', 'embassy.format', 'embassy.page'])
+Route::middleware(['auth', 'embassy.page'])
     ->get('/customers/{customer}', [CustomerController::class, 'show'])
     ->name('customers.show');
 
@@ -165,7 +167,7 @@ Route::middleware(['auth', 'throttle:10,1', 'embassy.token:customers.show,paymen
 ```
 
 What middleware does:
-- `embassy.page` (or `embassy.page:customers.show`): for agent/JSON-negotiated requests, renders NYML/JSON using data you pass via `Embassy::provide($data)`. Normal browser HTML passes through.
+- `embassy.page` (or `embassy.page:customers.show`): for agent/JSON-negotiated requests, renders NYML/JSON using data you pass via `Embassy::provide($data)`. Normal browser HTML passes through. If an agent/JSON request reaches a route with `embassy.page` but the controller never called `Embassy::provide($data)`, Embassy fails closed with `406` instead of silently returning the human page. (The `.md` stripper from step 2 is global; do not also add `embassy.format` as route middleware.)
 - `embassy.token:customers.show,payment`: validates signed one-time token for that NYML form. Use it after `auth` and throttling.
 
 ## 6. Test it
@@ -178,28 +180,30 @@ GET /customers/42
 
 Returns your normal Inertia/view response.
 
-Agent markdown:
+Agent markdown (use a cookie jar — see step 7; add your auth cookie/session if the route requires login):
 
 ```bash
-curl -H "Accept: text/markdown" https://app.test/customers/42
-curl https://app.test/customers/42.md
-curl -A "GPTBot" https://app.test/customers/42
+curl -c /tmp/jar.txt -H "Accept: text/markdown" https://app.test/customers/42
+curl -c /tmp/jar.txt https://app.test/customers/42.md
+curl -c /tmp/jar.txt -A "GPTBot" https://app.test/customers/42
 ```
 
 Returns NYML markdown/agent HTML, including a form with a signed `_embassy_token`.
 
 ## 7. Agent submits the form
 
-The agent takes the token from the rendered form and posts it:
+The agent takes the token from the rendered form and posts it, carrying the same cookies as the page request:
 
 ```bash
-curl -X POST https://app.test/customers/42/payments \
+curl -b /tmp/jar.txt -c /tmp/jar.txt -X POST https://app.test/customers/42/payments \
   -d "_embassy_token=TOKEN_FROM_PAGE" \
   -d "amount=1500" \
   -d "method=cash"
 ```
 
-The token is signed, scoped to user/page/form/action, and one-time.
+The token is signed, bound to the route, all route parameters, the method, and the subject (authenticated user id, or the guest session), and one-time.
+
+**Guests must keep cookies.** A guest token is bound to the session that rendered the form, so the submit must send the same session cookie (the `-c`/`-b` jar above). Without it you get a generic `403`. Authenticated agents are bound to the user id instead and do not need the session cookie, as long as they stay authenticated as the same user.
 
 ## Inertia / Vue prop
 
@@ -231,6 +235,57 @@ return Embassy::page('customers.show', $data, 'Customers/Show');
 
 Use this only when you need per-endpoint channel mapping. For normal controllers, prefer `embassy.page` middleware + `Embassy::provide($data)`.
 
+## Conditionals and dynamic options
+
+Hide a block (including a form) with `when:` / `unless:` — for example, only offer the payment form while the order is open:
+
+```nyml
+payment:
+  when: :order.is_open
+  heading: ## Record payment
+  form:
+    agent: true
+    # ...
+```
+
+Populate a select from controller data with `options_from:`:
+
+```nyml
+fields:
+  product_id:
+    label: Product
+    type: select
+    required: true
+    options_from: :products
+    option_value: id
+    option_label: :name (Rs :price|number)
+```
+
+`option_value` defaults to `id`; `option_label` is a placeholder template rendered per item. Static `options:` and `options_from:` can be combined.
+
+## Testing the guest agent flow
+
+Guest tokens are session-bound and Laravel's test client does not persist cookies across requests, so use the bundled trait:
+
+```php
+use Rupirate\Embassy\Testing\InteractsWithEmbassy;
+
+class AgentFlowTest extends TestCase
+{
+    use InteractsWithEmbassy;
+
+    public function test_guest_agent_can_submit(): void
+    {
+        [$page, $cookies] = $this->embassyAgentGet('/customers/42');
+        $token = $this->embassyToken($page);
+
+        $this->embassyAgentPost('/customers/42/payments', [
+            '_embassy_token' => $token, 'amount' => 1500, 'method' => 'cash',
+        ], $cookies)->assertOk();
+    }
+}
+```
+
 ## Validate NYML
 
 ```bash
@@ -238,12 +293,13 @@ php artisan embassy:validate
 php artisan embassy:validate customers.show
 ```
 
-This checks NYML structure, required fields, template paths, and manifest generation.
+This recursively validates every `.nyml` file under `embassy.path` (includes expanded): syntax, placeholder syntax (including glued placeholders like `x:quantity`), condition syntax, audience rules, and every form's route name, route parameters, method, and `ttl` against your real route table. It exits non-zero on the first problem, so it can gate CI. `--manifest` prints the page manifest JSON and does not require controller data.
 
 ## Production checklist
 
 - [ ] Set a stable `EMBASSY_SECRET` (or stable `APP_KEY`).
-- [ ] Use shared atomic claim store in production: `redis` / `memcached` / `database`.
+- [ ] Use a shared atomic claim store in production: `redis` / `memcached` / `database` / `dynamodb` (database store needs the cache table migrated).
+- [ ] Set `EMBASSY_BASE_URL` if markdown action URLs must use a canonical host regardless of the request `Host` header; configure trusted proxies either way.
 - [ ] Put `auth`/`can` and throttling before `embassy.token`.
 - [ ] Keep real side-effect idempotency in your controller (tokens reduce replay, not business duplicates).
 - [ ] Run with HTTPS.
@@ -254,6 +310,8 @@ This checks NYML structure, required fields, template paths, and manifest genera
 - Never expose secrets/tokens in NYML or rendered output.
 - Only pass data the current user is allowed to see.
 - Agent/user content is untrusted; Embassy escapes output, but your app policies/validation still own authorization.
+- Agent form methods must be `POST`/`PUT`/`PATCH`/`DELETE` and token `ttl` is capped at 86400 seconds.
+- The CSRF exemption applies only to a body `_embassy_token` on a route that actually runs `embassy.token` middleware.
 - See [SECURITY.md](SECURITY.md) for reporting.
 
 ## License

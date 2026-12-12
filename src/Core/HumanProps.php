@@ -47,6 +47,10 @@ final class HumanProps
         $filename = $options['filename'] ?? null;
 
         AudienceValidator::validate($treeOrPage, $filename);
+        $data = AgentRenderer::withVars($treeOrPage, $data);
+        if (! Condition::visible($treeOrPage, $data, $filename)) {
+            return ['strings' => [], 'lists' => [], 'forms' => []];
+        }
 
         $strings = [];
         $lists = [];
@@ -61,66 +65,26 @@ final class HumanProps
             $filename,
         );
 
-        $isTruthy = static function (mixed $value): bool {
-            if (is_bool($value)) {
-                return $value;
-            }
-            if ($value === null || $value === '' || $value === [] || $value === 0 || $value === '0') {
-                return false;
-            }
-
-            return true;
-        };
-        $resolveCond = static function (string $expr, array $data) use ($filename): mixed {
-            $expr = trim($expr);
-            if (str_starts_with($expr, ':')) {
-                $path = substr($expr, 1);
-                $val = TextRenderer::resolve($path, [$data], null, false, $filename);
-
-                return $val;
-            }
-            $lower = strtolower($expr);
-
-            return match ($lower) {
-                'true','1','yes','on' => true, 'false','0','no','off','null','~','' => false, default => $expr
-            };
-        };
-        $visible = static function (Node $node) use ($isTruthy, $resolveCond, $data): bool {
-            if ($node->has('when')) {
-                $when = $node->get('when');
-                $v = $when?->isLeaf() ? $resolveCond((string) $when->value, $data) : true;
-                if (! $isTruthy($v)) {
-                    return false;
-                }
-            }
-            if ($node->has('unless')) {
-                $unless = $node->get('unless');
-                $v = $unless?->isLeaf() ? $resolveCond((string) $unless->value, $data) : false;
-                if ($isTruthy($v)) {
-                    return false;
-                }
-            }
-
-            return true;
-        };
-
         $walk = static function (Node $node, string $prefix, ?string $owner) use (
-            &$walk, &$strings, &$lists, &$forms, $plain, $data, $routes, $strict, $filename, $options, $visible
+            &$walk, &$strings, &$lists, &$forms, $plain, $data, $routes, $strict, $filename, $options
         ): void {
             // Audience blocks are transparent to key paths and file
             // position: human_only: content is included in place,
             // agent_only: is left out of human props entirely (text,
             // lists, and forms alike).
             foreach ($node->children as $key => $child) {
-                if ($key === 'agent_only' || $key === 'when' || $key === 'unless') {
+                if ($key === 'agent_only' || $key === 'when' || $key === 'unless'
+                    || $key === 'vars' || $key === 'let') {
                     continue;
                 }
                 if ($key === 'human_only') {
-                    $walk($child, $prefix, $owner);
+                    if (Condition::visible($child, $data, $filename)) {
+                        $walk($child, $prefix, $owner);
+                    }
 
                     continue;
                 }
-                if (! $visible($child)) {
+                if (! Condition::visible($child, $data, $filename)) {
                     continue;
                 }
                 $path = $prefix !== '' ? "{$prefix}.{$key}" : $key;
@@ -169,9 +133,9 @@ final class HumanProps
                     if ($pagination !== null || $child->has('pagination')) {
                         $entry['pagination'] = self::paginationProps($child->get('pagination'), $pagination, $data, $strict, $filename, $plain);
                     }
-                    $lists[$key] = $entry;
+                    $lists[$path] = $entry;
                 } else {
-                    $walk($child, $path, $key);
+                    $walk($child, $path, $path);
                 }
             }
         };
@@ -286,7 +250,7 @@ final class HumanProps
             $chunk,
         ) ?? $chunk;
 
-        if (! preg_match_all('/(*UCP)\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u', $text, $links, PREG_OFFSET_CAPTURE)) {
+        if (! preg_match_all('/(*UCP)\[((?:\\.|[^\]])+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u', $text, $links, PREG_OFFSET_CAPTURE)) {
             return $restore($text);
         }
 
@@ -356,7 +320,9 @@ final class HumanProps
             $out['options'] = array_map(
                 static fn (array $opt): array => [
                     'value' => $opt['value'],
-                    'label' => self::plainValue($opt['label_template'], $data, null, $strict, null, $filename),
+                    'label' => ! empty($opt['dynamic'])
+                        ? $opt['label']
+                        : self::plainValue($opt['label_template'], $data, null, $strict, null, $filename),
                 ],
                 $field['options'],
             );

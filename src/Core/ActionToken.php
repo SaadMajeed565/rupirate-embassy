@@ -35,6 +35,9 @@ final class ActionToken
      *  controller entry. */
     public const PRE_CONTROLLER_STAGES = ['auth', 'throttle', 'pre_controller'];
 
+    /** Longest allowed token lifetime: one-time form tokens are short-lived. */
+    public const MAX_TTL = 86400;
+
     private function __construct()
     {
     }
@@ -72,6 +75,11 @@ final class ActionToken
             throw new NymlError('a secret is required to sign agent form tokens');
         }
         $ttl = (int) ($opts['ttl'] ?? Nyml::DEFAULT_TOKEN_TTL);
+        if ($ttl <= 0 || $ttl > self::MAX_TTL) {
+            throw new NymlError(
+                'token ttl must be between 1 and '.self::MAX_TTL." seconds, got {$ttl}"
+            );
+        }
         $exp = self::nowSeconds($opts) + $ttl;
         $payload = self::canonicalPayload(
             $route,
@@ -287,7 +295,9 @@ final class ActionToken
         // exactly (also rejects extra/mistyped fields).
         if (! isset($data['route'], $data['params'], $data['method'], $data['exp'], $data['jti'])
             || ! is_string($data['route']) || ! is_array($data['params'])
-            || ! is_string($data['method']) || ! is_string($data['jti'])
+            || ! is_string($data['method'])
+            || ! is_string($data['jti'])
+            || preg_match('/^[A-Za-z0-9_-]{22}$/', $data['jti']) !== 1
             || ! (is_int($data['exp']) || is_float($data['exp']))
             || ! (array_key_exists('sub', $data) && ($data['sub'] === null || is_string($data['sub'])))) {
             return null;

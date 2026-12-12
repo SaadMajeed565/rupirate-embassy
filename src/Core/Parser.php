@@ -29,6 +29,7 @@ final class Parser
 
     public static function parse(string $source, ?string $filename = null): Node
     {
+        $source = str_starts_with($source, "\xEF\xBB\xBF") ? substr($source, 3) : $source;
         $root = Node::block();
         /** @var list<array{0: int, 1: Node}> $stack */
         $stack = [[-2, $root]];

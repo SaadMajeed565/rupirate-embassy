@@ -18,7 +18,16 @@ final class AcceptNegotiator
 
     public static function prefersMarkdown(?string $accept): bool
     {
-        return self::acceptsMarkdown($accept);
+        $md = self::quality($accept, 'text/markdown');
+        if ($md <= 0) {
+            return false;
+        }
+        $html = self::quality($accept, 'text/html');
+        $json = max(self::quality($accept, 'application/json'), self::quality($accept, 'application/vnd.api+json'));
+
+        // 'Accept: text/html, text/markdown;q=0.1' is a browser that
+        // merely tolerates markdown, not an agent asking for it.
+        return $md >= $html && $md >= $json;
     }
 
     public static function prefersJson(?string $accept): bool

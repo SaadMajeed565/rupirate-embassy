@@ -38,7 +38,7 @@ final class FormRenderer
         $lines = ['<form method="'.$htmlMethod.'" action="'
             .Escaper::html((string) $resolved['url']).'"'.$enctype.'>'];
         if ($htmlMethod !== $method) {
-            $lines[] = '  <input type="hidden" name="_method" value="'.$method.'">';
+            $lines[] = '  <input type="hidden" name="_method" value="'.Escaper::html($method).'">';
         }
         $lines[] = '  <input type="hidden" name="'.Nyml::TOKEN_FIELD.'" value="'
             .Escaper::html($token).'">';
@@ -135,12 +135,13 @@ final class FormRenderer
         $lines = ['[Action]', 'Method: '.$resolved['method'], 'URL: '.$url, 'Fields:'];
         foreach ($resolved['fields'] as $field) {
             $req = ! empty($field['required']) ? 'required' : 'optional';
-            $line = '- '.$field['name'].' ('.$field['type'].', '.$req.'): '
+            $line = '- '.Escaper::escapeValue((string) $field['name'])
+                .' ('.Escaper::escapeValue((string) $field['type']).', '.$req.'): '
                 .Escaper::escapeValue((string) $field['label']);
             if (! empty($field['options'])) {
                 $opts = [];
                 foreach ($field['options'] as $opt) {
-                    $opts[] = $opt['value'].'='.Escaper::escapeValue((string) $opt['label']);
+                    $opts[] = Escaper::escapeValue((string) $opt['value']).'='.Escaper::escapeValue((string) $opt['label']);
                 }
                 $line .= '; options: '.implode(', ', $opts);
             }

@@ -200,7 +200,9 @@ final class Compat
             return $scope->offsetExists($key);
         }
         if (is_object($scope)) {
-            return property_exists($scope, $key);
+            // Public properties only: a private/protected property must
+            // not count as present (reading it would fatal).
+            return array_key_exists($key, get_object_vars($scope));
         }
 
         return false;
