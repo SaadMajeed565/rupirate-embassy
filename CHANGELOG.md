@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — 2026-12-12
+
+### Added
+- Unified `Negotiate::page()` channel API for `inertia`, `blade`, `livewire`, `json`, `html` (and `default`) so one endpoint can serve web, SPA/API JSON, and agent NYML.
+- JSON/SPA support: `Accept: application/json` returns the configured JSON channel; agent requests still return NYML markdown/HTML.
+- Config default `embassy.default_human` / `EMBASSY_HUMAN_ADAPTER` (one env default).
+- `SECURITY.md` and expanded feature tests for JSON/Blade channels.
+
+### Changed
+- `Negotiate::page()` accepts an array of channels (string component remains Inertia shorthand).
+- Visitor negotiation recognizes JSON requests for JSON-capable endpoints.
+
 ## 0.3.1 — 2026-12-11
 
 ### Fixed

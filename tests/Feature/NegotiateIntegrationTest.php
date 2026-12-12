@@ -257,6 +257,55 @@ class NegotiateIntegrationTest extends TestCase
         $response->assertRedirect('http://localhost/customers/42');
     }
 
+    public function test_json_channel_returns_json_for_api_clients(): void
+    {
+        Route::middleware('web')->get('/api-customers/{customer}', function (string $customer) {
+            return Negotiate::page('customers.show', [
+                'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
+                'invoices' => [],
+            ], [
+                'json' => fn (array $data) => response()->json(['id' => $data['customer']['id'], 'name' => $data['customer']['name']]),
+            ]);
+        });
+
+        $response = $this->getJson('/api-customers/42');
+        $response->assertOk();
+        $response->assertExactJson(['id' => 42, 'name' => 'Ahmed']);
+    }
+
+    public function test_json_channel_still_returns_markdown_for_agents(): void
+    {
+        Route::middleware('web')->get('/api-customers-md/{customer}', function (string $customer) {
+            return Negotiate::page('customers.show', [
+                'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
+                'invoices' => [],
+            ], [
+                'json' => fn (array $data) => response()->json($data['customer']),
+            ]);
+        });
+
+        $response = $this->withHeaders(['Accept' => 'text/markdown'])->get('/api-customers-md/42');
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
+        $response->assertSee('# Customer: Ahmed', false);
+    }
+
+    public function test_blade_channel_renders_view_with_embassy_props(): void
+    {
+        Route::middleware('web')->get('/blade-customers/{customer}', function (string $customer) {
+            return Negotiate::page('customers.show', [
+                'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
+                'invoices' => [],
+            ], [
+                'blade' => 'customer',
+            ]);
+        });
+
+        $response = $this->get('/blade-customers/42');
+        $response->assertOk();
+        $response->assertSee('Customer: Ahmed', false);
+    }
+
     public function test_agent_token_submit_does_not_require_session_csrf_token(): void
     {
         [$token, $cookieName, $cookieValue] = $this->agentToken();

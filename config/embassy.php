@@ -82,6 +82,10 @@ return [
         'cohere-ai', 'Diffbot', 'YouBot', 'DuckAssistBot',
     ],
 
+    // Default human HTML channel when multiple are available.
+    // Supported: inertia, blade, livewire, html. Env sets one default only.
+    'default_human' => env('EMBASSY_HUMAN_ADAPTER', 'inertia'),
+
     // Base URL for absolute URLs in the markdown action block.
     // null = the current request's scheme + host.
     'base_url' => env('EMBASSY_BASE_URL', env('APP_URL')),

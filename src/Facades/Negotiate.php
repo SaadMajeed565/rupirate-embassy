@@ -2,15 +2,14 @@
 
 namespace Rupirate\Embassy\Facades;
 
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Facade;
-use Inertia\Response as InertiaResponse;
+use Rupirate\Embassy\EmbassyManager;
 
 /**
- * @method static InertiaResponse|Response page(string $key, array $data = [], ?string $component = null)
+ * @method static mixed page(string $key, array $data = [], array|string|null $channels = null)
  * @method static string componentFor(string $key)
  *
- * @see \Rupirate\Embassy\EmbassyManager
+ * @see EmbassyManager
  */
 class Negotiate extends Facade
 {

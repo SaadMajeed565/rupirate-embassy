@@ -6,13 +6,10 @@ use Illuminate\Http\Request;
 use Rupirate\Embassy\Core\AcceptNegotiator;
 
 /**
- * Decides the output FORMAT for a request: 'human', 'agent_html' or
- * 'agent_markdown'.
+ * Decides the output format for a request.
  *
- * Visitor detection chooses the output format only. It must never change
- * what data a visitor is allowed to see or what actions they are allowed
- * to take. A request claiming to be a known AI bot gets the same
- * authorization as any other request from the same session.
+ * Formats: agent_markdown, agent_html, json, human.
+ * Detection chooses format only — never authorization.
  */
 class VisitorDetector
 {
@@ -21,13 +18,21 @@ class VisitorDetector
 
     public function format(Request $request): string
     {
-        // Set by EmbassyFormatMiddleware when the URL ended in .md.
         if ($request->attributes->get('embassy_format') === 'agent_markdown') {
             return 'agent_markdown';
         }
 
-        if (AcceptNegotiator::acceptsMarkdown($request->headers->get('Accept'))) {
+        if (AcceptNegotiator::prefersMarkdown($request->headers->get('Accept'))) {
             return 'agent_markdown';
+        }
+
+        $accept = $request->headers->get('Accept');
+        $prefersJson = AcceptNegotiator::prefersJson($accept);
+        $isInertia = $request->headers->has('X-Inertia');
+        $wantsJson = $prefersJson || ($request->expectsJson() && ! $isInertia);
+
+        if ($wantsJson && ! $isInertia) {
+            return 'json';
         }
 
         if ($this->isAiUserAgent($request->userAgent())) {
@@ -39,7 +44,7 @@ class VisitorDetector
 
     public function isAgent(Request $request): bool
     {
-        return $this->format($request) !== 'human';
+        return in_array($this->format($request), ['agent_markdown', 'agent_html'], true);
     }
 
     public function isAiUserAgent(?string $userAgent): bool

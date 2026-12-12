@@ -73,16 +73,41 @@ No bot logic in controllers. The same URL serves:
 
 > Visitor detection chooses the output format only. It must never change what data a visitor is allowed to see or what actions they are allowed to take. A request claiming to be a known AI bot gets the same authorization as any other request from the same session.
 
-## Use with JSON APIs / separate frontend
+## One API for Inertia / Blade / Livewire / JSON SPA
 
-Embassy is not a JSON API serializer. `Negotiate::page()` returns an Inertia page for humans and agent markdown/HTML for agents; it does not return JSON.
+Use `Negotiate::page()` for all frontend styles from one endpoint:
 
-For apps where Laravel is a backend API and the frontend is separate (SPA/mobile/another client):
+```php
+return Negotiate::page('customers.show', $data, [
+    'inertia' => 'Customers/Show',                        // Inertia app
+    'blade' => 'customers.show',                          // Blade view
+    'json' => fn (array $data) => new CustomerResource($data['customer']), // API/SPA/mobile
+    // 'html' => fn ($data, $embassy, $request) => view(...), // custom
+    // 'default' => 'inertia', // per-route fallback
+]);
+```
 
-- Keep existing JSON API routes/controllers as-is (`routes/api.php`, Sanctum/Passport/token auth, JSON responses).
-- Add web routes that return `Negotiate::page(...)` for agent-readable (and optionally Inertia browser) pages. These can reuse the same domain data/authorization.
-- Agent form submits go to those web routes with the signed one-time `_embassy_token` (`embassy.token` middleware). Your SPA/API continues using its own auth/CSRF mechanism.
-- Both channels can run side-by-side in the same Laravel app.
+- `Accept: text/markdown` / `.md` / AI UA => NYML markdown/HTML (agent)
+- `Accept: application/json` (and JSON channel configured) => JSON handler result
+- normal browser => configured human channel (`inertia`/`blade`/`livewire`/`html`)
+
+`Negotiate::page('customers.show', $data, 'Customers/Show')` is shorthand for Inertia.
+
+### Separate Vue SPA (no Inertia)
+
+Keep SPA codebase separate; serve it JSON from Laravel and agents NYML from the same endpoint:
+
+```php
+Route::middleware(['auth:sanctum', 'embassy.format'])->get('/customers/{customer}', function (Customer $customer) {
+    $data = ['customer' => $customer->only('id', 'name', 'balance'), 'invoices' => ...];
+
+    return Negotiate::page('customers.show', $data, [
+        'json' => fn (array $d) => response()->json($d),
+    ]);
+});
+```
+
+Set default human fallback in config/env (one default): `EMBASSY_HUMAN_ADAPTER=inertia|blade|livewire|json`.
 
 ## Requirements
 

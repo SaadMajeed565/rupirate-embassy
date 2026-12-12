@@ -6,11 +6,14 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Responsable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
-use Inertia\Response as InertiaResponse;
+use Livewire\Livewire;
 use Rupirate\Embassy\Claim\CacheClaimStore;
 use Rupirate\Embassy\Core\ActionToken;
 use Rupirate\Embassy\Core\AgentRenderer;
@@ -23,17 +26,11 @@ use Rupirate\Embassy\Core\Parser;
 use Rupirate\Embassy\Exceptions\EmbassyConfigException;
 
 /**
- * Negotiate::page('customers.show', $data) — one .nyml definition serves
- * the human Inertia/Vue page and AI agents, from the same controller data.
+ * One NYML definition serves human pages and AI agents from the same controller data.
  *
- * Visitor detection chooses the output format only. It must never change
- * what data a visitor is allowed to see or what actions they are allowed
- * to take. A request claiming to be a known AI bot gets the same
- * authorization as any other request from the same session.
- *
- * Human props shape: the resolved NYML payload (strings/lists/forms) is
- * passed under the `embassy` prop; the raw controller $data is passed
- * alongside it (this key is reserved and overwritten).
+ * Formats are negotiated per request: agent markdown/html, JSON (API/SPA), or a human
+ * HTML adapter (Inertia, Blade, Livewire view, callback). Detection chooses format only
+ * — never authorization.
  */
 class EmbassyManager
 {
@@ -43,40 +40,67 @@ class EmbassyManager
         private VisitorDetector $detector,
     ) {}
 
-    public function page(string $key, array $data = [], ?string $component = null): InertiaResponse|Response
+    /**
+     * Render one NYML definition across frontend styles.
+     *
+     * $channels (all optional):
+     * - inertia: string component name
+     * - blade: string view name
+     * - livewire: string full-page component / view name
+     * - json: callable(array $data, array $embassy, Request $request): mixed
+     * - html: callable(array $data, array $embassy, Request $request): mixed
+     * - default: string fallback channel
+     *
+     * String shorthand: page('customers.show', $data, 'Customers/Show') means inertia.
+     */
+    public function page(string $key, array $data = [], array|string|null $channels = null): mixed
     {
+        if ($channels === null || is_string($channels)) {
+            $channels = ['inertia' => $channels ?: $this->componentFor($key)];
+        }
+
         $request = $this->app->make(Request::class);
         $format = $this->detector->format($request);
         [$pageNode, $filename] = $this->loadPageNode($key);
         $normalized = $this->normalizeData($data);
 
-        if ($format === 'human') {
-            $props = HumanProps::build($pageNode, $normalized, [
-                'routes' => $this->routeResolver(),
-                'strict' => $this->strict(),
-                'filename' => $filename,
-            ]);
+        if (in_array($format, ['agent_markdown', 'agent_html'], true)) {
+            return $this->agentResponse($request, $format, $pageNode, $normalized, $filename);
+        }
 
-            // Empty maps must JSON-encode as {} not [] for Vue.
-            foreach (['strings', 'lists', 'forms'] as $section) {
-                if (($props[$section] ?? null) === []) {
-                    $props[$section] = new \stdClass;
-                }
+        $embassyProps = $this->humanProps($pageNode, $normalized, $filename);
+
+        if ($format === 'json') {
+            if ($this->hasChannel($channels, 'json')) {
+                return $this->jsonResponse($channels['json'], $normalized, $embassyProps, $request);
             }
+            // BC: page() / html-only endpoints should not break JSON callers unexpectedly.
+            $human = $this->selectHumanChannel($channels);
+            if ($human !== null) {
+                return $this->humanResponse($human['type'], $human['value'], $key, $normalized, $embassyProps, $request);
+            }
+            abort(406, 'JSON response is not configured for this endpoint.');
+        }
 
-            return Inertia::render(
-                $component ?? $this->componentFor($key),
-                array_merge($normalized, ['embassy' => $props])
+        $human = $this->selectHumanChannel($channels);
+        if ($human === null) {
+            throw new EmbassyConfigException(
+                "No human response channel configured for '{$key}'. Provide inertia/blade/livewire/json/html."
             );
         }
 
+        return $this->humanResponse($human['type'], $human['value'], $key, $normalized, $embassyProps, $request);
+    }
+
+    private function agentResponse(Request $request, string $format, Node $pageNode, array $normalized, string $filename): Response
+    {
         $renderer = new AgentRenderer([
             'secret' => $this->secret(),
             'routes' => $this->routeResolver(),
             'base_url' => $this->baseUrl($request),
             'strict' => $this->strict(),
             'mark_untrusted' => (bool) $this->config->get('embassy.mark_untrusted', true),
-            'token_ttl' => null, // per-form ttl: in the .nyml wins; else core default
+            'token_ttl' => null,
             'default_ttl' => (int) $this->config->get('embassy.token_ttl', 900),
             'user_id' => $this->userId($request),
             'session_id' => $this->sessionId($request),
@@ -91,10 +115,95 @@ class EmbassyManager
             'Content-Type' => $format === 'agent_markdown'
                 ? 'text/markdown; charset=utf-8'
                 : 'text/html; charset=utf-8',
-            // Agent pages may hold signed tokens / private data.
             'Cache-Control' => 'private, no-store',
             'Vary' => 'User-Agent, Accept, Cookie',
         ]);
+    }
+
+    private function humanProps(Node $pageNode, array $normalized, string $filename): array
+    {
+        $props = HumanProps::build($pageNode, $normalized, [
+            'routes' => $this->routeResolver(),
+            'strict' => $this->strict(),
+            'filename' => $filename,
+        ]);
+
+        foreach (['strings', 'lists', 'forms'] as $section) {
+            if (($props[$section] ?? null) === []) {
+                $props[$section] = new \stdClass;
+            }
+        }
+
+        return $props;
+    }
+
+    /** @return array{type:string,value:mixed}|null */
+    private function selectHumanChannel(array $channels): ?array
+    {
+        $default = $channels['default'] ?? $this->config->get('embassy.default_human', 'inertia');
+        $candidates = [];
+        if (is_string($default) && $this->hasChannel($channels, $default)) {
+            $candidates[] = $default;
+        }
+        foreach (['inertia', 'blade', 'livewire', 'html', 'json'] as $type) {
+            if (! in_array($type, $candidates, true) && $this->hasChannel($channels, $type)) {
+                $candidates[] = $type;
+            }
+        }
+
+        foreach ($candidates as $type) {
+            return ['type' => $type, 'value' => $channels[$type]];
+        }
+
+        return null;
+    }
+
+    private function hasChannel(array $channels, string $name): bool
+    {
+        return array_key_exists($name, $channels) && $channels[$name] !== null && $channels[$name] !== false;
+    }
+
+    private function humanResponse(string $type, mixed $value, string $key, array $data, array $embassyProps, Request $request): mixed
+    {
+        $payload = array_merge($data, ['embassy' => $embassyProps]);
+
+        return match ($type) {
+            'inertia' => Inertia::render(is_string($value) && $value !== '' ? $value : $this->componentFor($key), $payload),
+            'blade' => view((string) $value, $payload),
+            'livewire' => $this->livewireResponse((string) $value, $payload),
+            'html' => is_callable($value) ? $value($data, $embassyProps, $request) : response((string) $value),
+            default => throw new EmbassyConfigException("Unsupported human channel '{$type}'."),
+        };
+    }
+
+    private function livewireResponse(string $value, array $payload): mixed
+    {
+        // Full-page Livewire v3/v4 component class or view name.
+        if (class_exists($value) && class_exists(Livewire::class)) {
+            return app()->call($value);
+        }
+
+        return view($value, $payload);
+    }
+
+    private function jsonResponse(mixed $handler, array $data, array $embassyProps, Request $request): mixed
+    {
+        $value = $handler;
+        if (is_callable($handler)) {
+            $value = $handler($data, $embassyProps, $request);
+        }
+
+        if ($value instanceof Response || $value instanceof JsonResponse || $value instanceof Responsable) {
+            return $value;
+        }
+        if ($value instanceof JsonResource) {
+            return $value;
+        }
+        if ($value instanceof Arrayable) {
+            return response()->json($value->toArray());
+        }
+
+        return response()->json($value);
     }
 
     /** 'customers.show' -> 'Customers/Show', config-overridable. */
@@ -119,8 +228,6 @@ class EmbassyManager
 
         $appKey = $this->config->get('app.key');
         if (is_string($appKey) && $appKey !== '') {
-            // Domain-separated derivation so the token secret is never the
-            // raw APP_KEY, while still working with zero extra config.
             return hash_hmac('sha256', 'rupirate-embassy:action-token', $appKey);
         }
 
@@ -163,11 +270,6 @@ class EmbassyManager
         );
     }
 
-    /**
-     * Route-name resolver for the core: validates params against the named
-     * Laravel route (unknown route / missing / extra params are errors)
-     * and returns the path URL.
-     */
     public function routeResolver(): callable
     {
         return function (string $name, array $params): string {
@@ -193,11 +295,6 @@ class EmbassyManager
         };
     }
 
-    /**
-     * Resolve a form definition for a submit response (422 fresh-token
-     * form). Route/params/url come from the verified token payload, so no
-     * controller data is needed; labels should be static text.
-     */
     public function resolveFormForSubmit(string $pageKey, string $formOwner, array $tokenPayload): ?array
     {
         try {
@@ -217,7 +314,6 @@ class EmbassyManager
             'filename' => $filename,
         ]);
 
-        // The token is authoritative for where the form posts.
         $resolved['route'] = $tokenPayload['route'];
         $resolved['params'] = $tokenPayload['params'] ?? [];
         $resolved['method'] = $tokenPayload['method'] ?? $resolved['method'];
@@ -231,7 +327,7 @@ class EmbassyManager
         $secret = $this->secret();
         if (! $secret) {
             throw new EmbassyConfigException(
-                'embassy secret is not configured (set NEGOTIATE_SECRET or APP_KEY).'
+                'embassy secret is not configured (set EMBASSY_SECRET or APP_KEY).'
             );
         }
 
@@ -256,9 +352,6 @@ class EmbassyManager
 
     public function sessionId(Request $request): ?string
     {
-        // Only bind to a session that actually exists for this request;
-        // never start one just to issue a token (stateless agents get
-        // sub: null and must present no session cookie on submit).
         if ($request->hasSession() && $request->session()->isStarted()) {
             return $request->session()->getId() ?: null;
         }
