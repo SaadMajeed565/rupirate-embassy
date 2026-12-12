@@ -85,16 +85,16 @@ final class HumanProps
                 'true','1','yes','on' => true, 'false','0','no','off','null','~','' => false, default => $expr
             };
         };
-        $visible = static function (Node $child) use ($isTruthy, $resolveCond, $data): bool {
-            if ($child->has('when')) {
-                $when = $child->get('when');
+        $visible = static function (Node $node) use ($isTruthy, $resolveCond, $data): bool {
+            if ($node->has('when')) {
+                $when = $node->get('when');
                 $v = $when?->isLeaf() ? $resolveCond((string) $when->value, $data) : true;
                 if (! $isTruthy($v)) {
                     return false;
                 }
             }
-            if ($child->has('unless')) {
-                $unless = $child->get('unless');
+            if ($node->has('unless')) {
+                $unless = $node->get('unless');
                 $v = $unless?->isLeaf() ? $resolveCond((string) $unless->value, $data) : false;
                 if ($isTruthy($v)) {
                     return false;

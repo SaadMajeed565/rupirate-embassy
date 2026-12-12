@@ -7,6 +7,8 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use Rupirate\Embassy\Console\ValidateNymlCommand;
+use Rupirate\Embassy\Http\Controllers\LlmsController;
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
 use Rupirate\Embassy\Http\Middleware\EmbassyPageMiddleware;
 use Rupirate\Embassy\Http\Middleware\EmbassyTokenMiddleware;
@@ -40,6 +42,10 @@ class EmbassyServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/embassy.php' => config_path('embassy.php'),
             ], 'embassy-config');
+
+            $this->commands([
+                ValidateNymlCommand::class,
+            ]);
         }
 
         // Middleware aliases (opt-in per route / group):
@@ -55,6 +61,7 @@ class EmbassyServiceProvider extends ServiceProvider
         $router->aliasMiddleware('embassy.page', EmbassyPageMiddleware::class);
 
         $this->registerCsrfExemption();
+        $this->registerLlmsRoute();
     }
 
     /**
@@ -69,6 +76,16 @@ class EmbassyServiceProvider extends ServiceProvider
      * closed (419) instead of opening a CSRF hole. Human forms keep
      * normal session CSRF.
      */
+    private function registerLlmsRoute(): void
+    {
+        if (! $this->app['config']->get('embassy.llms.enabled', false)) {
+            return;
+        }
+        $path = (string) $this->app['config']->get('embassy.llms.path', '/llms.txt');
+        $this->app['router']->get($path, LlmsController::class)
+            ->name('embassy.llms');
+    }
+
     private function registerCsrfExemption(): void
     {
         if (! method_exists(VerifyCsrfToken::class, 'except')) {

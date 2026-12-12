@@ -106,12 +106,12 @@ class AgentRenderer
                 'true','1','yes','on' => true, 'false','0','no','off','null','~','' => false, default => $expr
             };
         };
-        $visible = static function (Node $child) use ($isTruthy, $resolveCond): bool {
-            $when = $child->get('when');
+        $visible = static function (Node $node) use ($isTruthy, $resolveCond): bool {
+            $when = $node->get('when');
             if ($when instanceof Node && $when->isLeaf() && ! $isTruthy($resolveCond((string) $when->value))) {
                 return false;
             }
-            $unless = $child->get('unless');
+            $unless = $node->get('unless');
             if ($unless instanceof Node && $unless->isLeaf() && $isTruthy($resolveCond((string) $unless->value))) {
                 return false;
             }

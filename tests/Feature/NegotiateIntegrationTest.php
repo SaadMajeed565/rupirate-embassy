@@ -4,6 +4,7 @@ namespace Rupirate\Embassy\Tests\Feature;
 
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\ServiceProvider;
@@ -304,6 +305,25 @@ class NegotiateIntegrationTest extends TestCase
         $response = $this->get('/blade-customers/42');
         $response->assertOk();
         $response->assertSee('Customer: Ahmed', false);
+    }
+
+    public function test_paginator_is_normalized_for_nyml_lists(): void
+    {
+        $paginator = new LengthAwarePaginator(
+            [['number' => 'INV-1', 'amount' => 100, 'status' => 'unpaid']],
+            1, 10, 1, ['path' => '/customers/42']
+        );
+
+        Route::middleware('web')->get('/paged/{customer}', function () use ($paginator) {
+            return Negotiate::page('customers.show', [
+                'customer' => ['id' => 42, 'name' => 'Ahmed', 'balance' => 100],
+                'invoices' => $paginator,
+            ], ['json' => true]);
+        });
+
+        $md = $this->withHeaders(['Accept' => 'text/markdown'])->get('/paged/42');
+        $md->assertOk();
+        $md->assertSee('INV-1', false);
     }
 
     public function test_page_middleware_negotiates_json_and_markdown(): void

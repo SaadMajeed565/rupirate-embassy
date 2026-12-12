@@ -38,7 +38,7 @@ class EmbassyTokenMiddleware
 {
     public function __construct(private EmbassyManager $embassy) {}
 
-    public function handle(Request $request, Closure $next, ?string $page = null, ?string $form = null): Response
+    public function handle(Request $request, Closure $next, ?string $page = null, ?string $form = null, ?string $checkUrl = null): Response
     {
         $token = $request->input('_embassy_token');
         if (! $token) {
@@ -90,7 +90,7 @@ class EmbassyTokenMiddleware
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'reused',
                 'accept' => $accept,
-                'check_url' => config('embassy.check_url'),
+                'check_url' => $checkUrl ?: config('embassy.check_url'),
             ]));
         }
 

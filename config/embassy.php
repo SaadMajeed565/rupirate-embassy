@@ -105,7 +105,16 @@ return [
     'base_url' => env('EMBASSY_BASE_URL', env('APP_URL')),
 
     // URL offered on a 409 (token already used) so the agent can check the
-    // result. String, or null. Per-route check URLs are a future option.
+    // result. String, or null. Per-route check URL can be passed as the 3rd
+    // embassy.token middleware argument.
     'check_url' => env('EMBASSY_CHECK_URL'),
+
+    'llms' => [
+        'enabled' => env('EMBASSY_LLMS_ENABLED', false),
+        'path' => env('EMBASSY_LLMS_PATH', '/llms.txt'),
+        'pages' => [
+            // 'Customers' => '/customers/1.md',
+        ],
+    ],
 
 ];

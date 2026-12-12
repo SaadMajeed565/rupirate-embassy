@@ -65,7 +65,7 @@ class EmbassyManager
         $request = $this->app->make(Request::class);
         $format = $this->detector->format($request);
         [$pageNode, $filename] = $this->loadPageNode($key);
-        $normalized = $this->normalizeData($data);
+        $normalized = $this->normalizeData($this->withVars($pageNode, $data));
 
         if (in_array($format, ['agent_markdown', 'agent_html'], true)) {
             return $this->agentResponse($request, $format, $pageNode, $normalized, $filename);
@@ -121,6 +121,21 @@ class EmbassyManager
             'Cache-Control' => 'private, no-store',
             'Vary' => 'User-Agent, Accept, Cookie',
         ]);
+    }
+
+    private function withVars(Node $pageNode, array $data): array
+    {
+        $vars = $pageNode->get('vars') ?? $pageNode->get('let');
+        if (! $vars instanceof Node || ! $vars->isBlock()) {
+            return $data;
+        }
+        foreach ($vars->children as $key => $child) {
+            if (! array_key_exists($key, $data) && $child instanceof Node && $child->isLeaf()) {
+                $data[$key] = $child->value;
+            }
+        }
+
+        return $data;
     }
 
     private function humanProps(Node $pageNode, array $normalized, string $filename): array
@@ -381,8 +396,8 @@ class EmbassyManager
     {
         $parts = explode('.', $key);
         $nodeKey = array_pop($parts);
-        $path = rtrim((string) $this->config->get('embassy.path'), '/')
-            .'/'.implode('/', $parts).'.nyml';
+        $base = rtrim((string) $this->config->get('embassy.path'), '/');
+        $path = $base.'/'.implode('/', $parts).'.nyml';
 
         if (! is_file($path)) {
             throw new EmbassyConfigException(
@@ -390,7 +405,7 @@ class EmbassyManager
             );
         }
 
-        $tree = Parser::parse(file_get_contents($path), basename($path));
+        $tree = Parser::parse($this->readNyml($path, $base), basename($path));
         $pageNode = $tree->children[$nodeKey] ?? null;
         if (! $pageNode instanceof Node) {
             throw new EmbassyConfigException(
@@ -399,6 +414,38 @@ class EmbassyManager
         }
 
         return [$pageNode, basename($path)];
+    }
+
+    private function readNyml(string $path, string $base, array $seen = []): string
+    {
+        $real = realpath($path);
+        $realBase = realpath($base) ?: $base;
+        if ($real === false || ! str_starts_with($real, $realBase)) {
+            throw new EmbassyConfigException("NYML include path is not allowed: {$path}");
+        }
+        if (isset($seen[$real])) {
+            throw new EmbassyConfigException("NYML include cycle detected: {$path}");
+        }
+        $seen[$real] = true;
+        $source = file_get_contents($real);
+        $lines = preg_split('/\r\n|\r|\n/', $source ?: '') ?: [];
+        $out = [];
+        foreach ($lines as $line) {
+            if (preg_match('/^(\s*)include:\s*([A-Za-z0-9_.\/-]+)\s*$/', $line, $m)) {
+                $indent = $m[1];
+                $include = str_replace('.', '/', $m[2]);
+                $includePath = $base.'/'.$include.'.nyml';
+                $included = $this->readNyml($includePath, $base, $seen);
+                foreach (preg_split('/\r\n|\r|\n/', rtrim($included, "\n")) ?: [] as $incLine) {
+                    $out[] = $incLine === '' ? '' : $indent.$incLine;
+                }
+
+                continue;
+            }
+            $out[] = $line;
+        }
+
+        return implode("\n", $out)."\n";
     }
 
     private function findFormNode(Node $node, string $owner): ?Node
