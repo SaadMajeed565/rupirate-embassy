@@ -314,23 +314,24 @@ method:
 
 `options` is a map of value -> label.
 
-### Dynamic options
+### Dynamic options (`each`)
 
-Populate options from controller data:
+Populate options from controller data with the same `each` loop used for lists, inside `options:`:
 
 ```nyml
 product_id:
   label: Product
   type: select
-  options_from: :products
-  option_value: id
-  option_label: :name (Rs :price|number)
+  options:
+    each: :products
+    value: :id
+    label: :name (Rs :price|number)
 ```
 
-- `options_from` — data path to a list of items.
-- `option_value` — item field used as the option value (default `id`, then `value`).
-- `option_label` — placeholder template rendered per item (default: the item's `name`/`label`/`title`, then the value).
-- Static `options:` and `options_from:` can be combined (static first). At most 1000 dynamic options.
+- `each` — data path to a list of items; one option is rendered per item.
+- `value` — placeholder template for the option value, rendered per item (default: the item's `id`, then `value` field). A single-placeholder value must resolve to a scalar.
+- `label` — placeholder template rendered per item (default: the item's `name`/`label`/`title`, then the value).
+- Static entries combine with the loop in authored order: entries written before `each:` come first, entries after it come last. At most 1000 loop options.
 
 ## Audience blocks
 

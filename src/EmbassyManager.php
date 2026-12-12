@@ -494,7 +494,7 @@ class EmbassyManager
                     if ($key === 'when' || $key === 'unless') {
                         \Rupirate\Embassy\Core\Condition::resolve((string) $child->value, [], $child->line, $filename);
                     } elseif ($key !== 'route' && $key !== 'method' && $key !== 'ttl'
-                        && $key !== 'agent' && $key !== 'options_from' && $key !== 'option_value') {
+                        && $key !== 'agent') {
                         \Rupirate\Embassy\Core\TextRenderer::render((string) $child->value, [], [
                             'strict' => false,
                             'strict_syntax' => true,
@@ -516,6 +516,30 @@ class EmbassyManager
                     continue;
                 }
                 if ($key === 'form') {
+                    // Unknown field keys are author typos or removed
+                    // language keys; runtime ignores them, so validation
+                    // is where they must fail loudly instead of silently
+                    // doing nothing.
+                    $knownFieldKeys = ['label', 'type', 'required', 'placeholder', 'default',
+                        'help', 'min', 'max', 'step', 'rows', 'cols', 'pattern',
+                        'autocomplete', 'accept', 'inputmode', 'options', 'when', 'unless'];
+                    $fieldsNode = $child->get('fields');
+                    if ($fieldsNode !== null && $fieldsNode->isBlock()) {
+                        foreach ($fieldsNode->children as $fieldName => $fieldNode) {
+                            if (! $fieldNode instanceof Node || ! $fieldNode->isBlock()) {
+                                continue;
+                            }
+                            foreach ($fieldNode->children as $fieldKey => $fieldChild) {
+                                if (! in_array($fieldKey, $knownFieldKeys, true)) {
+                                    throw new \Rupirate\Embassy\Core\NymlError(
+                                        "unknown field key '{$fieldKey}' on field '{$fieldName}'",
+                                        $fieldChild instanceof Node ? $fieldChild->line : null,
+                                        $filename,
+                                    );
+                                }
+                            }
+                        }
+                    }
                     // Validation has no controller data, so a declared
                     // param like `table: :table.id` resolves to '' and
                     // route() would throw "missing parameter" even though

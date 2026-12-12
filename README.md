@@ -248,7 +248,7 @@ payment:
     # ...
 ```
 
-Populate a select from controller data with `options_from:`:
+Populate a select from controller data with the `each:` loop inside `options:`:
 
 ```nyml
 fields:
@@ -256,12 +256,13 @@ fields:
     label: Product
     type: select
     required: true
-    options_from: :products
-    option_value: id
-    option_label: :name (Rs :price|number)
+    options:
+      each: :products
+      value: :id
+      label: :name (Rs :price|number)
 ```
 
-`option_value` defaults to `id`; `option_label` is a placeholder template rendered per item. Static `options:` and `options_from:` can be combined.
+`value:` and `label:` are placeholder templates rendered per item; omit them and the value defaults to the item's `id`, the label to its `name`. Static entries combine with the loop in authored order.
 
 ## Testing the guest agent flow
 

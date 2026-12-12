@@ -140,14 +140,14 @@ class AuditRegressionTest extends TestCase
         $this->renderer()->renderMarkdown($tree->get('show'), []);
     }
 
-    public function test_dynamic_form_options_from_data(): void
+    public function test_dynamic_form_options_with_each_loop(): void
     {
         $tree = Parser::parse(
             "show:\n  add_item:\n    form:\n      agent: true\n      route: payments.store\n"
             ."      params:\n        customer: 42\n      fields:\n        product_id:\n"
             ."          label: Product\n          type: select\n          required: true\n"
-            ."          options_from: :products\n          option_value: id\n"
-            ."          option_label: :name (Rs :price|number)\n      submit: Add\n"
+            ."          options:\n            each: :products\n            value: :id\n"
+            ."            label: :name (Rs :price|number)\n      submit: Add\n"
         );
         $data = ['products' => [
             ['id' => 4, 'name' => 'Croissant', 'price' => 350],
@@ -163,6 +163,73 @@ class AuditRegressionTest extends TestCase
             'routes' => ['payments.store' => '/customers/{customer}/payments'],
         ]);
         $this->assertSame('4', $props['forms']['add_item']['fields'][0]['options'][0]['value']);
+        $this->assertSame('Croissant (Rs 350)', $props['forms']['add_item']['fields'][0]['options'][0]['label']);
+    }
+
+    public function test_each_options_static_defaults_and_radio(): void
+    {
+        // Static entries combine in authored order; value/label default
+        // to the item's id and name when the templates are omitted.
+        $tree = Parser::parse(
+            "show:\n  pick:\n    form:\n      agent: true\n      route: payments.store\n"
+            ."      params:\n        customer: 42\n      fields:\n        product_id:\n"
+            ."          label: Product\n          type: radio\n"
+            ."          options:\n            none: None\n            each: :products\n      submit: Add\n"
+        );
+        $data = ['products' => [['id' => 4, 'name' => 'Croissant']]];
+        $html = $this->renderer()->renderHtml($tree->get('show'), $data);
+        $this->assertStringContainsString('value="none"', $html);
+        $this->assertStringContainsString('value="4"', $html);
+        $this->assertStringContainsString('Croissant', $html);
+        $this->assertLessThan(strpos($html, 'value="4"'), strpos($html, 'value="none"'));
+    }
+
+    public function test_each_options_reject_non_scalar_and_over_cap(): void
+    {
+        $tree = Parser::parse(
+            "show:\n  pick:\n    form:\n      agent: true\n      route: payments.store\n"
+            ."      params:\n        customer: 42\n      fields:\n        product_id:\n"
+            ."          label: Product\n          type: select\n"
+            ."          options:\n            each: :products\n            value: :meta\n      submit: Add\n"
+        );
+        try {
+            $this->renderer()->renderHtml($tree->get('show'), [
+                'products' => [['id' => 4, 'meta' => ['nested']]],
+            ]);
+            $this->fail('non-scalar option value should error in strict mode');
+        } catch (NymlError $e) {
+            $this->assertStringContainsString('no scalar value', $e->getMessage());
+        }
+
+        $many = array_map(fn (int $i) => ['id' => $i, 'name' => "P{$i}"], range(1, 1001));
+        $tree = Parser::parse(
+            "show:\n  pick:\n    form:\n      agent: true\n      route: payments.store\n"
+            ."      params:\n        customer: 42\n      fields:\n        product_id:\n"
+            ."          label: Product\n          type: select\n"
+            ."          options:\n            each: :products\n      submit: Add\n"
+        );
+        $this->expectException(NymlError::class);
+        $this->expectExceptionMessageMatches('/more than 1000 items/');
+        $this->renderer()->renderHtml($tree->get('show'), ['products' => $many]);
+    }
+
+    public function test_removed_option_keys_are_not_reserved(): void
+    {
+        // The pre-release feature-specific option keys were removed
+        // before 0.5.0; they are ordinary unknown field keys now and
+        // must not silently produce dynamic options.
+        $removed = 'options'.'_from';
+        $tree = Parser::parse(
+            "show:\n  pick:\n    form:\n      agent: true\n      route: payments.store\n"
+            ."      params:\n        customer: 42\n      fields:\n        product_id:\n"
+            ."          label: Product\n          type: select\n"
+            ."          {$removed}: :products\n      submit: Add\n"
+        );
+        $html = $this->renderer()->renderHtml($tree->get('show'), [
+            'products' => [['id' => 4, 'name' => 'Croissant']],
+        ]);
+        $this->assertStringNotContainsString('<option', $html);
+        $this->assertStringNotContainsString('Croissant', $html);
     }
 
     public function test_glued_placeholder_is_strict_error(): void

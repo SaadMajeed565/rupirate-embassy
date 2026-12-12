@@ -243,6 +243,33 @@ class AuditRegressionTest extends TestCase
         $this->assertStringContainsString('unknown params', Artisan::output());
     }
 
+    public function test_validate_accepts_each_options_and_rejects_removed_keys(): void
+    {
+        $dir = sys_get_temp_dir().'/embassy-validate-each-'.uniqid();
+        mkdir($dir, 0777, true);
+        config()->set('embassy.path', $dir);
+
+        $write = function (string $field) use ($dir): void {
+            file_put_contents($dir.'/pages.nyml',
+                "show:\n  title: Hi\n  pick:\n    form:\n      agent: true\n"
+                ."      route: payments.store\n      params:\n        customer: :customer.id\n"
+                ."      fields:\n        product_id:\n".$field."      submit: Add\n");
+        };
+
+        // The general loop inside options: validates without data.
+        $write("          label: Product\n          type: select\n"
+            ."          options:\n            each: :products\n            value: :id\n"
+            ."            label: :name (Rs :price|number)\n");
+        $this->assertSame(0, Artisan::call('embassy:validate'), Artisan::output());
+
+        // Removed pre-release keys are unknown field keys now.
+        $removed = 'options'.'_from';
+        $write("          label: Product\n          type: select\n"
+            ."          {$removed}: :products\n");
+        $this->assertSame(1, Artisan::call('embassy:validate'));
+        $this->assertStringContainsString('unknown field key', Artisan::output());
+    }
+
     public function test_include_inside_multiline_block_is_literal(): void
     {
         $dir = sys_get_temp_dir().'/embassy-include-'.uniqid();

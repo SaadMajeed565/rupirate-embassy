@@ -215,21 +215,7 @@ final class FormResolver
                 $field['default'] = $plain($field['default']);
             }
             if (isset($fnode['options']) && is_array($fnode['options'])) {
-                $field['options'] = [];
-                foreach ($fnode['options'] as $value => $label) {
-                    $optionTemplate = self::scalarString($label);
-                    $field['options'][] = [
-                        'value' => (string) $value,
-                        'label' => $plain($optionTemplate),
-                        'label_template' => $optionTemplate,
-                    ];
-                }
-            }
-            if (isset($fnode['options_from'])) {
-                $field['options'] = array_merge(
-                    $field['options'] ?? [],
-                    self::dynamicOptions($fnode, $data, $strict, $filename),
-                );
+                $field['options'] = self::resolveOptions($fnode['options'], $data, $strict, $filename, $plain);
             }
             $fields[] = $field;
         }
@@ -256,29 +242,91 @@ final class FormResolver
     }
 
     /**
-     * Dynamic select/checkbox/radio options from controller data:
+     * Resolve an options: block. Plain entries are static value => label
+     * options. An `each:` entry repeats over controller data using the
+     * language's general loop concept, with `value:` / `label:` as the
+     * per-item templates:
      *
-     *   product_id:
-     *     type: select
-     *     options_from: :products
-     *     option_value: id
-     *     option_label: :name (Rs :price|number)
+     *   options:
+     *     each: :products
+     *     value: :id
+     *     label: :name (Rs :price|number)
      *
-     * option_value defaults to 'id', then 'value'. option_label is a
-     * placeholder template rendered per item; it defaults to the
-     * item's 'name'/'label' field, then the value itself.
+     * Static entries combine with the loop in authored order (static
+     * entries written before `each:` come first). `value:` defaults to
+     * the item's `id`, then `value` field; `label:` defaults to the
+     * item's `name`/`label`/`title`, then the value itself. Without an
+     * `each:` entry every entry is static, exactly as before.
      *
-     * @param array<string, mixed> $fnode
-     * @param array<string, mixed> $data
-     * @return list<array{value: string, label: string, label_template: string}>
+     * @param  array<string, mixed>  $optionsNode
+     * @param  array<string, mixed>  $data
+     * @return list<array{value: string, label: string, label_template: string, dynamic?: bool}>
      */
-    private static function dynamicOptions(array $fnode, array $data, bool $strict, ?string $filename): array
+    private static function resolveOptions(array $optionsNode, array $data, bool $strict, ?string $filename, callable $plain): array
     {
-        $from = trim(self::scalarString($fnode['options_from']));
+        if (! array_key_exists('each', $optionsNode)) {
+            $options = [];
+            foreach ($optionsNode as $value => $label) {
+                $optionTemplate = self::scalarString($label);
+                $options[] = [
+                    'value' => (string) $value,
+                    'label' => $plain($optionTemplate),
+                    'label_template' => $optionTemplate,
+                ];
+            }
+
+            return $options;
+        }
+
+        foreach (['each', 'value', 'label'] as $key) {
+            if (isset($optionsNode[$key]) && is_array($optionsNode[$key])) {
+                throw new NymlError(
+                    "options {$key} must be a placeholder or literal value",
+                    null,
+                    $filename,
+                );
+            }
+        }
+
+        $options = [];
+        foreach ($optionsNode as $value => $label) {
+            if ($value === 'value' || $value === 'label') {
+                continue; // per-item templates for the loop, not options
+            }
+            if ($value === 'each') {
+                $options = array_merge(
+                    $options,
+                    self::eachOptions($optionsNode, $data, $strict, $filename),
+                );
+                continue;
+            }
+            $optionTemplate = self::scalarString($label);
+            $options[] = [
+                'value' => (string) $value,
+                'label' => $plain($optionTemplate),
+                'label_template' => $optionTemplate,
+            ];
+        }
+
+        return $options;
+    }
+
+    /**
+     * The `each:` loop inside an options: block (see resolveOptions).
+     * Value and label stay separate structured fields; data values are
+     * escaped by the renderers, never interpolated into markup here.
+     *
+     * @param  array<string, mixed>  $optionsNode
+     * @param  array<string, mixed>  $data
+     * @return list<array{value: string, label: string, label_template: string, dynamic: bool}>
+     */
+    private static function eachOptions(array $optionsNode, array $data, bool $strict, ?string $filename): array
+    {
+        $from = trim(self::scalarString($optionsNode['each']));
         $path = str_starts_with($from, ':') ? substr($from, 1) : $from;
         if (! preg_match('/^[a-z_][a-z0-9_]*(?:\.(?:[a-z0-9_]+|[0-9]+))*$/', $path)) {
             throw new NymlError(
-                "options_from must be a data path like :products, got '{$from}'",
+                "options each must be a data path like :products, got '{$from}'",
                 null,
                 $filename,
             );
@@ -290,36 +338,23 @@ final class FormResolver
         $items = HumanProps::items($items);
         if (count($items) > 1000) {
             throw new NymlError(
-                "options_from :{$path} has more than 1000 items; paginate or filter the data first",
+                "options each :{$path} has more than 1000 items; paginate or filter the data first",
                 null,
                 $filename,
             );
         }
-        $valueKey = isset($fnode['option_value'])
-            ? trim(self::scalarString($fnode['option_value']))
+        $valueTemplate = isset($optionsNode['value'])
+            ? self::scalarString($optionsNode['value'])
             : null;
-        $labelTemplate = isset($fnode['option_label'])
-            ? self::scalarString($fnode['option_label'])
+        $labelTemplate = isset($optionsNode['label'])
+            ? self::scalarString($optionsNode['label'])
             : null;
 
         $options = [];
         foreach ($items as $item) {
-            $value = null;
-            foreach (array_filter([$valueKey, 'id', 'value']) as $key) {
-                if (Compat::scopeHas($item, $key)) {
-                    $value = Compat::scopeGet($item, $key);
-                    break;
-                }
-            }
-            if ($value === null || is_array($value) || is_object($value)) {
-                if ($strict) {
-                    throw new NymlError(
-                        "options_from :{$path} item has no scalar '".($valueKey ?? 'id')."' value",
-                        null,
-                        $filename,
-                    );
-                }
-                continue;
+            $value = self::eachOptionValue($valueTemplate, $item, $data, $path, $strict, $filename);
+            if ($value === null) {
+                continue; // non-strict: skip items with no scalar value
             }
             if ($labelTemplate !== null) {
                 $label = TextRenderer::render($labelTemplate, $data, [
@@ -337,11 +372,11 @@ final class FormResolver
                         break;
                     }
                 }
-                $label = $label === null ? Compat::pyStr($value) : Compat::pyStr($label);
+                $label = $label === null ? $value : Compat::pyStr($label);
                 $template = $label;
             }
             $options[] = [
-                'value' => Compat::pyStr($value),
+                'value' => $value,
                 'label' => $label,
                 'label_template' => $template,
                 // Label already resolved per item; human props must not
@@ -351,6 +386,62 @@ final class FormResolver
         }
 
         return $options;
+    }
+
+    /**
+     * Per-item option value: the `value:` template rendered against the
+     * item, or the item's `id`/`value` field when no template is given.
+     * A single-placeholder template must resolve to a scalar; anything
+     * else is an error in strict mode and skips the item otherwise.
+     */
+    private static function eachOptionValue(?string $valueTemplate, mixed $item, array $data, string $path, bool $strict, ?string $filename): ?string
+    {
+        if ($valueTemplate === null) {
+            $value = null;
+            foreach (['id', 'value'] as $key) {
+                if (Compat::scopeHas($item, $key)) {
+                    $value = Compat::scopeGet($item, $key);
+                    break;
+                }
+            }
+            if ($value === null || is_array($value) || is_object($value)) {
+                if ($strict) {
+                    throw new NymlError(
+                        "options each :{$path} item has no scalar 'id' value",
+                        null,
+                        $filename,
+                    );
+                }
+
+                return null;
+            }
+
+            return Compat::pyStr($value);
+        }
+
+        if (preg_match('/^:([a-z_][a-z0-9_]*(?:\.(?:[a-z0-9_]+|[0-9]+))*)$/', trim($valueTemplate), $m)) {
+            $value = TextRenderer::resolve($m[1], [$item, $data], null, $strict, $filename);
+            if ($value === null || is_array($value) || is_object($value)) {
+                if ($strict) {
+                    throw new NymlError(
+                        "options each :{$path} item has no scalar value for ':{$m[1]}'",
+                        null,
+                        $filename,
+                    );
+                }
+
+                return null;
+            }
+
+            return Compat::pyStr($value);
+        }
+
+        return TextRenderer::render($valueTemplate, $data, [
+            'item' => $item,
+            'strict' => $strict,
+            'filename' => $filename,
+            'escape_values' => false,
+        ]);
     }
 
     private static function scalarString(mixed $value): string

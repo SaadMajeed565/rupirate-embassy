@@ -4,7 +4,7 @@
 
 ### Added
 - `Embassy` facade (`Rupirate\Embassy`) and middleware-first flow: `embassy.page` middleware + `Embassy::provide($data)` with normal controllers. The old `Negotiate` facade remains as a deprecated alias.
-- Dynamic form options: `options_from:` / `option_value:` / `option_label:` populate select/checkbox/radio options from controller data.
+- Dynamic form options with the general `each:` loop inside `options:` (`value:` / `label:` per-item templates) populate select/checkbox/radio options from controller data.
 - `Rupirate\Embassy\Testing\InteractsWithEmbassy` trait for guest agent feature tests (carries the session cookie).
 - Config: `embassy.guard` (token subject guard), `embassy.claim_store_trusted_drivers` (allowlist custom atomic claim drivers).
 - Pagination-aware NYML lists: Laravel paginator/cursor paginator normalization and `pagination:` block rendering.
