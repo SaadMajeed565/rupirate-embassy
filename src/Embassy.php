@@ -1,6 +1,10 @@
 <?php
 
-namespace Rupirate\Embassy\Facades;
+namespace Rupirate;
+
+if (class_exists(Embassy::class, false)) {
+    return;
+}
 
 use Illuminate\Support\Facades\Facade;
 use Rupirate\Embassy\EmbassyManager;
@@ -8,11 +12,12 @@ use Rupirate\Embassy\EmbassyManager;
 /**
  * @method static mixed page(string $key, array $data = [], array|string|null $channels = null)
  * @method static array provide(array $data)
+ * @method static array manifest(string $key, array $data = [])
  * @method static string componentFor(string $key)
  *
  * @see EmbassyManager
  */
-class Negotiate extends Facade
+class Embassy extends Facade
 {
     protected static function getFacadeAccessor(): string
     {

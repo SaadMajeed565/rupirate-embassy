@@ -2,7 +2,10 @@
     "autoload": {
         "psr-4": {
             "Rupirate\\Embassy\\": "src/"
-        }
+        },
+        "classmap": [
+            "src/Embassy.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
@@ -16,7 +19,7 @@
     "extra": {
         "laravel": {
             "aliases": {
-                "Negotiate": "Rupirate\\Embassy\\Facades\\Negotiate"
+                "Embassy": "Rupirate\\Embassy\\EmbassyFacade"
             },
             "providers": [
                 "Rupirate\\Embassy\\EmbassyServiceProvider"

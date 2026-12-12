@@ -9,15 +9,15 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\ServiceProvider;
 use Orchestra\Testbench\TestCase;
+use Rupirate\Embassy;
 use Rupirate\Embassy\Claim\CacheClaimStore;
 use Rupirate\Embassy\Core\ActionToken;
 use Rupirate\Embassy\EmbassyManager;
 use Rupirate\Embassy\EmbassyServiceProvider;
 use Rupirate\Embassy\Exceptions\EmbassyConfigException;
-use Rupirate\Embassy\Facades\Negotiate;
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
 
-class NegotiateIntegrationTest extends TestCase
+class EmbassyIntegrationTest extends TestCase
 {
     protected function getPackageProviders($app): array
     {
@@ -26,7 +26,7 @@ class NegotiateIntegrationTest extends TestCase
 
     protected function getPackageAliases($app): array
     {
-        return ['Embassy' => Negotiate::class];
+        return ['Embassy' => Embassy::class];
     }
 
     protected function defineEnvironment($app): void
@@ -54,7 +54,7 @@ class NegotiateIntegrationTest extends TestCase
 
         Route::middleware('web')->group(function () {
             Route::get('/customers/{customer}', function (string $customer) {
-                return Negotiate::page('customers.show', [
+                return Embassy::page('customers.show', [
                     'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                     'invoices' => [
                         ['number' => 1042, 'amount' => 1500, 'status' => 'unpaid'],
@@ -234,7 +234,7 @@ class NegotiateIntegrationTest extends TestCase
         $router = $this->app->make('router');
         $this->assertArrayHasKey('embassy.token', $router->getMiddleware());
         $this->assertArrayHasKey('embassy.format', $router->getMiddleware());
-        $this->assertSame('Customers/Show', Negotiate::componentFor('customers.show'));
+        $this->assertSame('Customers/Show', Embassy::componentFor('customers.show'));
     }
 
     public function test_production_claim_store_rejects_file_driver(): void
@@ -262,7 +262,7 @@ class NegotiateIntegrationTest extends TestCase
     public function test_json_channel_returns_json_for_api_clients(): void
     {
         Route::middleware('web')->get('/api-customers/{customer}', function (string $customer) {
-            return Negotiate::page('customers.show', [
+            return Embassy::page('customers.show', [
                 'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                 'invoices' => [],
             ], [
@@ -278,7 +278,7 @@ class NegotiateIntegrationTest extends TestCase
     public function test_json_channel_still_returns_markdown_for_agents(): void
     {
         Route::middleware('web')->get('/api-customers-md/{customer}', function (string $customer) {
-            return Negotiate::page('customers.show', [
+            return Embassy::page('customers.show', [
                 'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                 'invoices' => [],
             ], [
@@ -295,7 +295,7 @@ class NegotiateIntegrationTest extends TestCase
     public function test_blade_channel_renders_view_with_embassy_props(): void
     {
         Route::middleware('web')->get('/blade-customers/{customer}', function (string $customer) {
-            return Negotiate::page('customers.show', [
+            return Embassy::page('customers.show', [
                 'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                 'invoices' => [],
             ], [
@@ -316,7 +316,7 @@ class NegotiateIntegrationTest extends TestCase
         );
 
         Route::middleware('web')->get('/paged/{customer}', function () use ($paginator) {
-            return Negotiate::page('customers.show', [
+            return Embassy::page('customers.show', [
                 'customer' => ['id' => 42, 'name' => 'Ahmed', 'balance' => 100],
                 'invoices' => $paginator,
             ], ['json' => true]);
@@ -342,7 +342,7 @@ class NegotiateIntegrationTest extends TestCase
         $this->assertContains('note', $node['strings']);
     }
 
-    public function test_page_middleware_negotiates_json_and_markdown(): void
+    public function test_page_middleware_selects_json_and_markdown(): void
     {
         Route::middleware(['web', 'embassy.page:customers.show'])->get('/mw-customers/{customer}', function (string $customer) {
             return [

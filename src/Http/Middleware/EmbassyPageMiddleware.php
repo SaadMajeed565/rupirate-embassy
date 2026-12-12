@@ -18,7 +18,7 @@ class EmbassyPageMiddleware
     public function __construct(private EmbassyManager $embassy, private VisitorDetector $detector) {}
 
     /**
-     * Negotiate agent/JSON responses without forcing Negotiate::page().
+     * Render agent/JSON responses without forcing Embassy::page() in controllers.
      *
      *   Route::middleware(['embassy.format', 'embassy.page:customers.show'])
      *       ->get('/customers/{customer}', fn (Customer $c) => Inertia::render('Customers/Show', $data));
@@ -31,7 +31,7 @@ class EmbassyPageMiddleware
     {
         $response = $next($request);
 
-        if ($request->attributes->get('embassy_negotiated')) {
+        if ($request->attributes->get('embassy_handled')) {
             return $response;
         }
         if ($response->getStatusCode() >= 400) {
@@ -65,9 +65,9 @@ class EmbassyPageMiddleware
             return $response;
         }
 
-        $negotiated = $this->embassy->page($key, $data, $channels);
+        $result = $this->embassy->page($key, $data, $channels);
 
-        return $negotiated instanceof SymfonyResponse ? $negotiated : response($negotiated);
+        return $result instanceof SymfonyResponse ? $result : response($result);
     }
 
     private function resolveKey(Request $request, ?string $key, array &$params): ?string

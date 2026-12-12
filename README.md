@@ -6,61 +6,81 @@
 [![PHP Version](https://img.shields.io/packagist/php-v/rupirate/embassy.svg?style=flat-square)](https://packagist.org/packages/rupirate/embassy)
 [![License](https://img.shields.io/packagist/l/rupirate/embassy.svg?style=flat-square)](LICENSE)
 
-> Package: `rupirate/embassy`
+Serve the same Laravel page to humans and AI agents.
 
-Serve Laravel pages to humans and AI agents from one source: your normal Laravel responses for humans,
-semantic HTML/markdown with signed one-time form actions so agents can interact,
-not just read.
+- Humans get your normal Laravel response (`Inertia::render()`, `view()`, JSON).
+- AI agents get semantic markdown/HTML with real forms.
+- Agent form submits use a signed one-time `_embassy_token` (not session CSRF).
 
-Embassy lets you keep normal Laravel controller responses (`Inertia::render()`, `view()`, JSON resources/arrays) and add agent/JSON negotiation with middleware.
+## How it works
 
-One `.nyml` definition serves both the human page and AI agents, from the same controller data. Humans keep your normal UI; AI agents get a plain
-Web 1.0-style page (semantic HTML, or markdown) with **working forms** —
-signed, one-time action tokens instead of session CSRF, so cookieless agents
-can actually submit.
+| Visitor | Response |
+|---|---|
+| Normal browser | Your normal controller response |
+| AI user-agent (`GPTBot`, `ClaudeBot`, etc.) | Agent HTML/markdown from your `.nyml` |
+| `Accept: text/markdown` or `/page.md` | Agent markdown |
 
-```php
-// routes/web.php
-Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
-    ->get('/customers/{customer}', [CustomerController::class, 'show'])
-    ->name('customers.show');
+> Visitor detection only chooses format. It never authorizes data/actions. Your normal `authorize()`, auth middleware, validation, and policies still protect the request.
+
+## Requirements
+
+- PHP 8.2+
+- Laravel 11 / 12 / 13
+- Optional: `inertiajs/inertia-laravel` only if you use the Inertia human channel
+
+## 1. Install
+
+```bash
+composer require rupirate/embassy
+php artisan vendor:publish --tag=embassy-config
 ```
 
-```php
-// app/Http/Controllers/CustomerController.php
-public function show(Customer $customer)
-{
-    $this->authorize('view', $customer);
+Set `.env`:
 
-    $data = [
-        'customer' => $customer->only('id', 'name', 'balance'),
-        'invoices' => $invoices,
-    ];
-
-    Negotiate::provide($data); // optional but explicit for Inertia/view responses
-
-    return Inertia::render('Customers/Show', $data);
-}
+```env
+EMBASSY_SECRET=put-a-long-random-secret-here
+EMBASSY_HUMAN_ADAPTER=inertia   # inertia | blade | livewire | html
+EMBASSY_CLAIM_STORE=redis       # production: redis | memcached | database
 ```
+
+Notes:
+- `EMBASSY_SECRET` should be stable. If missing, app key is used.
+- In production, claim store must be shared/atomic (`redis`, `memcached`, `database`). Do not use `file`/`array`.
+
+## 2. Add `.md` middleware
+
+In `bootstrap/app.php`:
+
+```php
+use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
+
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->prepend(EmbassyFormatMiddleware::class);
+})
+```
+
+This lets `/customers/42.md` resolve to the same route as `/customers/42`.
+
+## 3. Create a NYML file
+
+Create `resources/embassy/customers.nyml`:
 
 ```nyml
-# resources/embassy/customers.nyml  (one file per area — that's the whole per-page cost)
 show:
   title: # Customer: :customer.name
   balance: Balance due: Rs :customer.balance|number
-  human_only:
-    help: Click a row to see the invoice. Read the [refund policy](/refunds) before recording a payment.
-  agent_only:
-    help: To record a payment, use the action below. Read the [refund policy](/refunds) before recording a payment.
-  invoices:
-    heading: ## Invoices
-    each: - #:number — Rs :amount|number (:status)
-    empty: - No invoices yet.
+
+  details:
+    heading: ## Details
+    note: |
+      This is a multiline block.
+      Line breaks are preserved.
+
   payment:
     heading: ## Record payment
     form:
       agent: true
-      route: payments.store
+      route: customers.payments.store
       params:
         customer: :customer.id
       method: POST
@@ -79,260 +99,160 @@ show:
       submit: Record payment
 ```
 
-No bot logic in controllers. The same URL serves:
+Notes:
+- No quotes needed for normal text.
+- `|` starts a multiline block; indented lines below it are kept as-is (line breaks preserved).
+- Use `:customer.name` placeholders (from your controller data). Filters like `|number` are optional.
+- `show:` is the page key used by `embassy.page:customers.show` (or route-name default).
 
-| Visitor | Response |
-|---|---|
-| Browser | Your normal Laravel response (`Inertia::render()`, `view()`, JSON) |
-| AI user-agent (GPTBot, ClaudeBot, …) | Agent HTML with a real `<form>` and hidden `_embassy_token` |
-| `Accept: text/markdown`, or `/customers/42.md` | Agent markdown with a described `[Action]` block |
-
-> Visitor detection chooses the output format only. It must never change what data a visitor is allowed to see or what actions they are allowed to take. A request claiming to be a known AI bot gets the same authorization as any other request from the same session.
-
-## Advanced: explicit channel control
-
-Default human channel is configured once (`EMBASSY_HUMAN_ADAPTER=inertia|blade|livewire|html`).
-If you need explicit per-endpoint control, `Negotiate::page()` is available:
+## 4. Write a normal controller
 
 ```php
-public function show(Customer $customer)
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Customer;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Rupirate\Embassy;
+
+class CustomerController extends Controller
 {
-    $this->authorize('view', $customer);
+    public function show(Customer $customer)
+    {
+        $this->authorize('view', $customer);
 
-    $data = [
-        'customer' => $customer->only('id', 'name', 'balance'),
-        'invoices' => $customer->invoices->get(['number', 'amount', 'status']),
-    ];
+        $data = [
+            'customer' => $customer->only('id', 'name', 'balance'),
+        ];
 
-    return Negotiate::page('customers.show', $data, [
-        'inertia' => 'Customers/Show',
-        'blade' => 'customers.show',
-        'json' => true,
-    ]);
+        Embassy::provide($data); // used when embassy.page negotiates agent/JSON
+
+        return Inertia::render('Customers/Show', $data); // normal human response
+    }
+
+    public function storePayment(Request $request, Customer $customer)
+    {
+        $this->authorize('update', $customer);
+
+        $validated = $request->validate([
+            'amount' => ['required', 'numeric', 'min:1'],
+            'method' => ['required', 'in:cash,bank'],
+        ]);
+
+        // business logic...
+
+        return redirect()->route('customers.show', $customer);
+    }
 }
 ```
 
-Prefer the middleware-first approach for normal Laravel controllers.
-
-### Middleware-only (no Negotiate::page() in controller)
-
-Controllers can just return data; middleware negotiates the response:
+## 5. Register routes
 
 ```php
-Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page']) // key defaults to route name
+use App\Http\Controllers\CustomerController;
+
+Route::middleware(['auth', 'embassy.format', 'embassy.page'])
     ->get('/customers/{customer}', [CustomerController::class, 'show'])
     ->name('customers.show');
+
+Route::middleware(['auth', 'throttle:10,1', 'embassy.token:customers.show,payment'])
+    ->post('/customers/{customer}/payments', [CustomerController::class, 'storePayment'])
+    ->name('customers.payments.store');
 ```
 
-Or set an explicit key:
+What middleware does:
+- `embassy.page` (or `embassy.page:customers.show`): for agent/JSON-negotiated requests, renders NYML/JSON using provided controller data. Normal browser HTML passes through.
+- `embassy.token:customers.show,payment`: validates signed one-time token for that NYML form. Use it after `auth` and throttling.
 
-```php
-Route::middleware(['embassy.format', 'embassy.page:customers.show'])
-    ->get('/customers/{customer}', [CustomerController::class, 'show']);
-```
+## 6. Test it
 
-```php
-public function show(Customer $customer): array
-{
-    $this->authorize('view', $customer);
-
-    return [
-        'customer' => $customer->only('id', 'name', 'balance'),
-        'invoices' => $customer->invoices->map->only(['number', 'amount', 'status'])->all(),
-    ];
-}
-```
-
-- JSON client => JSON (passthrough)
-- Agent (`Accept: text/markdown` / `.md` / AI UA) => NYML
-- Browser => default human channel (`EMBASSY_HUMAN_ADAPTER`) / configured page channel
-
-You can also set channels in `config/embassy.php` (`embassy.pages.*`) or route defaults (`embassy_channels`).
-
-### Separate Vue SPA (no Inertia)
-
-Same endpoint, same controller data; SPA stays separate and consumes JSON:
-
-```php
-Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
-    ->get('/customers/{customer}', [CustomerController::class, 'show'])
-    ->name('customers.show');
-```
-
-```php
-public function show(Customer $customer): JsonResponse
-{
-    $this->authorize('view', $customer);
-
-    return response()->json([
-        'customer' => $customer->only('id', 'name', 'balance'),
-        'invoices' => $customer->invoices,
-    ]);
-}
-```
-
-Set default human fallback in config/env (one default): `EMBASSY_HUMAN_ADAPTER=inertia|blade|livewire|json`.
-
-## Requirements
-
-- PHP 8.2+
-- Laravel 11, 12, or 13
-- `inertiajs/inertia-laravel` ^1.0|^2.0 only when using the `inertia` channel
-- A shared cache store with atomic add semantics in production
-  (redis / memcached / database) for one-time token claims.
-  file/array drivers are a production config error (fails fast in production).
-
-## Install
+Normal browser:
 
 ```bash
-composer require rupirate/embassy
-php artisan vendor:publish --tag=embassy-config   # optional; defaults work
+GET /customers/42
 ```
 
-The service provider and `Negotiate` facade alias are auto-discovered.
+Returns your normal Inertia/view response.
 
-## Wire up middleware
-
-Two pieces, both opt-in and explicit:
-
-**1. `.md` suffix stripping** — global, before routing, in `bootstrap/app.php`:
-
-```php
-->withMiddleware(function (Middleware $middleware) {
-    $middleware->prepend(
-        \Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware::class
-    );
-})
-```
-
-**2. Token enforcement on agent form submit routes** — after `auth` and
-`throttle` so 401/429 failures don't burn the one-time token. The parameters
-name the NYML page + form owner so validation failures can re-render the
-form with a fresh token:
-
-```php
-Route::post('/customers/{customer}/payments', [CustomerController::class, 'storePayment'])
-    ->name('payments.store')
-    ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment']);
-```
-
-Your controller stays normal Laravel: validate, save, redirect with a flash
-message. For agent submits the middleware converts outcomes — never a
-redirect:
-
-| Case | Agent response |
-|---|---|
-| Success (controller redirect) | `200` + `Location` header + next-page link, flash message as body |
-| Validation failed | `422`, errors + previous input (passwords/tokens/cards never echoed) + form with a **fresh** token; the old token stays claimed |
-| Token invalid / expired / wrong user or session | generic `403` (no oracle for which check failed) |
-| Token already used | `409` + check-result link when `EMBASSY_CHECK_URL` is set |
-
-Session CSRF: a request carrying `_embassy_token` to a route protected by
-`embassy.token` is exempt from session CSRF — the signed token bound to
-the user/session is the CSRF defence, and invalid tokens are rejected before
-your controller runs. Without `embassy.token` on the route there is no
-exemption (fails closed). Human forms keep normal session CSRF; no agent
-token ever appears in human props.
-
-## Human side
-
-- **Inertia/Vue:** return your normal `Inertia::render(...)` response. Add `embassy.page` middleware and call `Negotiate::provide($data)` when the middleware needs explicit data.
-- **Blade/Livewire:** return your normal `view(...)` response.
-- **JSON/SPA API:** return your normal JSON/Resource response.
-
-NYML strings are plain text, or link segments `[{text}, {text, href}]` when a template contains a link — handle both, render with `{{ }}`, never `v-html`. See [examples/vue/Customers/Show.vue](examples/vue/Customers/Show.vue) and [examples/](examples/).
-
-## Configuration
-
-`config/embassy.php` (publish with `--tag=embassy-config`):
-
-| Env | Default | Meaning |
-|---|---|---|
-| `EMBASSY_PATH` | `resource_path('embassy')` | Where `.nyml` files live |
-| `EMBASSY_SECRET` | derived from `APP_KEY` | Token signing secret |
-| `EMBASSY_STRICT` | strict except production | Missing data throws vs renders empty + logs |
-| `EMBASSY_MARK_UNTRUSTED` | `true` | Untrusted-data notice on agent outputs |
-| `EMBASSY_TOKEN_TTL` | `900` | Default token lifetime, seconds (per-form `ttl:` wins) |
-| `EMBASSY_CLAIM_STORE` | default cache store | Shared atomic store for one-time claims |
-| `EMBASSY_BASE_URL` | `APP_URL` / request host | Absolute URLs in markdown action blocks |
-| `EMBASSY_CHECK_URL` | — | Check-result URL sent on `409` |
-
-Also in config: `components` (page → Inertia component overrides) and
-`ai_user_agents` (the detection list).
-
-## Security rules
-
-- **Detection is format, not access.** Authorize in the controller and pass
-  only data the current user may see, whatever block displays it.
-  `human_only:`/`agent_only:` control presentation, not access — never put
-  secrets in `human_only:`.
-- **Agent forms are default-deny:** a form reaches agents only with
-  `agent: true`, and always goes through the route's normal auth,
-  validation, and throttling. The token does not authenticate anyone —
-  cookieless agents on authenticated routes still need real auth
-  (e.g. bearer tokens).
-- **Tokens are one-time and bound** to route + params + method + subject
-  (`user:<id>`, `session:<hash>` for cookie-keeping guests, `null` only when
-  truly stateless) + expiry. Replay gets `409`. A one-time token stops
-  replay of one form, not a second payment from a freshly loaded form —
-  your app must check for duplicates.
-- **Data is untrusted:** values are escaped so they cannot spoof headings,
-  links, or forms, link hrefs go through a scheme allowlist, and agent
-  outputs carry an untrusted-data notice. This reduces prompt-injection
-  risk; it does not remove it. Authorization is the real guard.
-- Agent pages and submit responses send `Cache-Control: private, no-store`
-  and correct `Vary` headers — never shared-cache token/private pages.
-
-## NYML in 30 seconds
-
-- 2-space indentation, first `:` splits key from raw markdown value, no quotes.
-- Placeholders are Laravel-lang style: `:customer.name`, `:amount|number`,
-  `:created|date(d M Y)`, `::status` for a literal. Formatters are a fixed
-  set: `number`, `money`, `date`, `upper`, `title`, `raw`.
-- `each:` lists (block name = data key, optional `heading:`/`empty:`/`pagination:`). Laravel paginators/collections are normalized automatically.
-- `form:` blocks (route **name** only, never a literal path), with field types/attrs (`text/number/select/textarea/checkbox/radio/hidden/file/...`, `placeholder/default/help/min/max/step/pattern/autocomplete/accept`).
-- `human_only:`/`agent_only:` audience blocks. Optional `when:` / `unless:` for declarative visibility.
-- `vars:` page defaults, and `include: path.to.file` preprocessing (path-safe, within `embassy.path`).
-- Formatters: `number`, `money`, `date`, `upper`, `lower`, `title`, `default`, `count`, `bool`, `json`, `raw`.
-- Full spec: NYML v0.3 (`SPEC-v0.3.md` in the nyml spec workspace).
-  This package passes the shared golden files byte for byte.
-
-## Tests
+Agent markdown:
 
 ```bash
-composer install
-vendor/bin/phpunit            # Core (golden byte-for-byte) + Feature (Testbench)
-vendor/bin/phpunit --testsuite=Core
-vendor/bin/phpunit --testsuite=Feature
+curl -H "Accept: text/markdown" https://app.test/customers/42
+curl https://app.test/customers/42.md
+curl -A "GPTBot" https://app.test/customers/42
 ```
+
+Returns NYML markdown/agent HTML, including a form with a signed `_embassy_token`.
+
+## 7. Agent submits the form
+
+The agent takes the token from the rendered form and posts it:
+
+```bash
+curl -X POST https://app.test/customers/42/payments \
+  -d "_embassy_token=TOKEN_FROM_PAGE" \
+  -d "amount=1500" \
+  -d "method=cash"
+```
+
+The token is signed, scoped to user/page/form/action, and one-time.
+
+## Inertia / Vue prop
+
+If you use `Embassy::page('customers.show', $data, 'Customers/Show')`, the Inertia response includes your data plus an `embassy` prop (NYML strings/lists/forms).
+
+If you use the middleware-first approach with a normal `Inertia::render(...)` response, the human page stays exactly as your controller returns it.
+
+Render NYML strings as plain text (or safe link segments). Do not use `v-html`.
+
+## Optional: explicit page control
+
+If a specific endpoint needs manual control, use `Embassy::page()`:
+
+```php
+use Rupirate\Embassy;
+
+return Embassy::page('customers.show', $data, [
+    'inertia' => 'Customers/Show', // human: Inertia component
+    'blade' => 'customers.show',    // or Blade view
+    'json' => true,                 // JSON requests get JSON
+]);
+```
+
+Shorthand for Inertia:
+
+```php
+return Embassy::page('customers.show', $data, 'Customers/Show');
+```
+
+Use this only when you need per-endpoint channel mapping. For normal controllers, prefer `embassy.page` middleware + `Embassy::provide($data)`.
+
+## Validate NYML
+
+```bash
+php artisan embassy:validate
+php artisan embassy:validate customers.show
+```
+
+This checks NYML structure, required fields, template paths, and manifest generation.
 
 ## Production checklist
 
-- Use a shared atomic cache store for claims (`redis` / `memcached` / `database`); `file`/`array` are rejected in production.
-- Keep `APP_KEY` / `EMBASSY_SECRET` stable and secret; rotating them invalidates outstanding agent tokens.
-- Apply `embassy.token:page,form` after `auth` and `throttle` on every agent-submitted write route.
-- Authorize in the controller and pass only data the current user may see; agent format never grants access.
-- Enforce application-level idempotency for real side effects (payments/orders). One-time tokens prevent replay of the same token, not a second intentional submit from a fresh form.
-- Keep `embassy.token` route params (`page,form`) in place so 422 responses can re-render a fresh form; keep form labels static.
+- [ ] Set a stable `EMBASSY_SECRET` (or stable `APP_KEY`).
+- [ ] Use shared atomic claim store in production: `redis` / `memcached` / `database`.
+- [ ] Put `auth`/`can` and throttling before `embassy.token`.
+- [ ] Keep real side-effect idempotency in your controller (tokens reduce replay, not business duplicates).
+- [ ] Run with HTTPS.
+- [ ] Validate NYML in CI: `php artisan embassy:validate`.
 
-## Notes
+## Security notes
 
-- Agent form token field is `_embassy_token`.
-- Human Inertia payload is exposed as `embassy`.
-
-## Tooling
-
-```bash
-php artisan embassy:validate                 # validate all .nyml files
-php artisan embassy:validate customers.show --manifest
-```
-
-Optional `llms.txt` (config): set `EMBASSY_LLMS_ENABLED=true` and `embassy.llms.pages`.
-
-## Known gaps
-
-- Full formal NYML spec/schema publication is still separate (runtime/spec evolved in package).
-- Per-route 409 check URL is supported by middleware arg; richer action manifest endpoints can be expanded further.
+- Never expose secrets/tokens in NYML or rendered output.
+- Only pass data the current user is allowed to see.
+- Agent/user content is untrusted; Embassy escapes output, but your app policies/validation still own authorization.
+- See [SECURITY.md](SECURITY.md) for reporting.
 
 ## License
 
