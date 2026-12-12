@@ -12,6 +12,8 @@ Serve the same Laravel page to humans and AI agents.
 - AI agents get semantic markdown/HTML with real forms.
 - Agent form submits use a signed one-time `_embassy_token` (not session CSRF).
 
+See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
+
 ## How it works
 
 | Visitor | Response |
