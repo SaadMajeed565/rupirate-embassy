@@ -125,8 +125,10 @@ class TextRenderer
                         $out = Escaper::escapeValue($out);
                         // Prevent user-controlled values from creating markdown/HTML block
                         // structure when a placeholder is rendered at line start.
-                        if (($pre ?? '') === '' && $out !== '' && preg_match('/^(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s)/u', $out) === 1) {
-                            $out = "\u{200B}".$out;
+                        if (($pre ?? '') === '' && $out !== '') {
+                            if (preg_match('/^(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s|~~~|```|---+\s*$|\*\*\*+\s*$|___+\s*$|=+\s*$)/u', $out) === 1) {
+                                $out = "\u{200B}".$out;
+                            }
                         }
                     }
 

@@ -19,7 +19,7 @@
     "extra": {
         "laravel": {
             "aliases": {
-                "Embassy": "Rupirate\\Embassy\\EmbassyFacade"
+                "Embassy": "Rupirate\\Embassy"
             },
             "providers": [
                 "Rupirate\\Embassy\\EmbassyServiceProvider"

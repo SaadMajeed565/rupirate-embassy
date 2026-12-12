@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Rupirate\Embassy\Embassy;
+use Rupirate\Embassy;
 
 class CustomerController extends Controller
 {

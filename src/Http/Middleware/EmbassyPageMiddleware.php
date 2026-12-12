@@ -7,7 +7,6 @@ use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\JsonResource;
 use Rupirate\Embassy\EmbassyManager;
 use Rupirate\Embassy\VisitorDetector;
 use Symfony\Component\HttpFoundation\Response;
@@ -52,8 +51,9 @@ class EmbassyPageMiddleware
             return $response;
         }
 
-        $data = $this->extractData($request, $response);
+        $data = $this->extractExplicitData($request);
         if ($data === null) {
+            // Fail closed: require Embassy::provide($data) for agent/JSON negotiation.
             return $response;
         }
 
@@ -87,7 +87,7 @@ class EmbassyPageMiddleware
         return is_string($key) && $key !== '' ? $key : null;
     }
 
-    private function extractData(Request $request, SymfonyResponse $response): ?array
+    private function extractExplicitData(Request $request): ?array
     {
         $attr = $request->attributes->get('embassy_data') ?? $request->attributes->get('embassy.data');
         if (is_array($attr)) {
@@ -97,61 +97,6 @@ class EmbassyPageMiddleware
             $arr = $attr->toArray();
 
             return is_array($arr) ? $arr : null;
-        }
-
-        $original = method_exists($response, 'getOriginalContent')
-            ? $response->getOriginalContent()
-            : null;
-
-        if ($original instanceof JsonResource) {
-            $resolved = $original->resolve($request);
-
-            return is_array($resolved) ? $resolved : ['data' => $resolved];
-        }
-        if ($original instanceof Arrayable && ! $original instanceof View) {
-            $arr = $original->toArray();
-
-            return is_array($arr) ? $arr : null;
-        }
-        if (is_array($original)) {
-            return $original;
-        }
-
-        if ($original instanceof View) {
-            $data = $original->getData();
-
-            return is_array($data) ? $data : null;
-        }
-
-        if ($response instanceof JsonResponse) {
-            $data = $response->getData(true);
-
-            return is_array($data) ? $data : null;
-        }
-
-        // Inertia response object: extract props best-effort.
-        $candidate = $original instanceof Response ? $original : $response;
-        foreach ([$candidate, $original, $response] as $obj) {
-            if (! is_object($obj)) {
-                continue;
-            }
-            if (method_exists($obj, 'props')) {
-                $props = $obj->props();
-                if (is_array($props)) {
-                    return $props;
-                }
-            }
-            if (property_exists($obj, 'props')) {
-                try {
-                    $ref = new \ReflectionProperty($obj, 'props');
-                    $ref->setAccessible(true);
-                    $props = $ref->getValue($obj);
-                    if (is_array($props)) {
-                        return $props;
-                    }
-                } catch (\Throwable) {
-                }
-            }
         }
 
         return null;

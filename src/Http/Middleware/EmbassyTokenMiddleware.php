@@ -40,33 +40,47 @@ class EmbassyTokenMiddleware
 
     public function handle(Request $request, Closure $next, ?string $page = null, ?string $form = null, ?string $checkUrl = null): Response
     {
-        $token = $request->input('_embassy_token');
-        if (! $token) {
+        $rawToken = $request->request->get('_embassy_token');
+        if ($rawToken === null || $rawToken === '') {
             return $next($request);
         }
+        if (! is_string($rawToken)) {
+            return $this->agentResponse(SubmitResponseRenderer::render([
+                'outcome' => 'invalid',
+                'accept' => $request->headers->get('Accept'),
+            ]));
+        }
+        $token = $rawToken;
 
         $accept = $request->headers->get('Accept');
         $route = $request->route();
-        $payload = ActionToken::decodeUnverified((string) $token);
+        $payload = ActionToken::decodeUnverified($token);
         $secret = $this->embassy->secret();
 
         // Expected binding comes from the actual route, never from the
         // token alone: route name must be this route, params are this
         // route's parameters for the keys the token claims to bind.
         $expectedParams = [];
+        $tokenParams = is_array($payload['params'] ?? null) ? $payload['params'] : [];
         if ($payload && $route) {
-            foreach (array_keys($payload['params'] ?? []) as $name) {
-                $value = $route->parameter($name);
-                $expectedParams[$name] = is_object($value)
+            foreach (array_keys($tokenParams) as $name) {
+                if (! is_string($name) && ! is_int($name)) {
+                    $payload = null;
+                    $expectedParams = [];
+                    break;
+                }
+                $value = $route->parameter((string) $name);
+                $expectedParams[(string) $name] = is_object($value) && method_exists($value, 'getRouteKey')
                     ? (string) $value->getRouteKey()
-                    : (string) $value;
+                    : (is_scalar($value) || $value === null ? (string) $value : '');
             }
         }
 
         $status = ($payload && $route && $secret
+            && is_string($payload['route'] ?? null)
             && ($payload['route'] ?? null) === $route->getName())
             ? ActionToken::claim(
-                (string) $token,
+                $token,
                 $secret,
                 $route->getName(),
                 $expectedParams,

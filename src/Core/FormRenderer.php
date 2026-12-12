@@ -144,6 +144,17 @@ final class FormRenderer
                 }
                 $line .= '; options: '.implode(', ', $opts);
             }
+            foreach (['default', 'min', 'max', 'step', 'pattern', 'placeholder', 'autocomplete', 'accept', 'inputmode'] as $attr) {
+                if (isset($field[$attr]) && $field[$attr] !== '') {
+                    $line .= '; '.$attr.': '.Escaper::escapeValue(Compat::pyStr($field[$attr]));
+                }
+            }
+            if (isset($field['help']) && $field['help'] !== '') {
+                $line .= '; help: '.Escaper::escapeValue((string) $field['help']);
+            }
+            if (($field['type'] ?? null) === 'hidden' && isset($field['default']) && $field['default'] !== '') {
+                $line .= '; value: '.Escaper::escapeValue(Compat::pyStr($field['default']));
+            }
             $lines[] = $line;
         }
         $lines[] = 'Submit: '.Escaper::escapeValue((string) $resolved['submit']);

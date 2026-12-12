@@ -19,9 +19,10 @@ final class SafeUrl
         if ($u === '') {
             return '#';
         }
-        // Reject backslashes and protocol-relative URLs; browsers can treat
-        // backslashes as slashes (/\evil.com).
-        if (str_starts_with($u, '//') || str_starts_with($u, '/\\') || str_contains($u, '\\')) {
+        // Reject control chars, backslashes, protocol-relative URLs, and whitespace.
+        // Browsers can normalize backslashes/control chars into URL separators.
+        if (preg_match('/[\x00-\x1F\x7F\s\\\\]/u', $u) === 1
+            || str_starts_with($u, '//') || str_starts_with($u, '/\\')) {
             return '#';
         }
         if (str_starts_with($u, '/') || str_starts_with($u, '#') || str_starts_with($u, '?')) {

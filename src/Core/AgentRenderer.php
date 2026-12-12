@@ -279,14 +279,16 @@ class AgentRenderer
     public static function inlineHtml(string $text): string
     {
         $text = preg_replace_callback(
-            '/(*UCP)\[([^\]]+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
+            '/(*UCP)(?<!\\\\)\\[([^\\]]+)\\]\\(((?:[^()\\s]|\\([^)]*\\))*)\\)/u',
             static fn (array $m): string => '<a href="'
                 .Escaper::html(SafeUrl::sanitize(Escaper::unescapeHtml($m[2])))
                 .'">'.$m[1].'</a>',
             $text,
         ) ?? $text;
-        $text = preg_replace('/\*\*([^*]+)\*\*/u', '<strong>$1</strong>', $text) ?? $text;
-        $text = preg_replace('/`([^`]+)`/u', '<code>$1</code>', $text) ?? $text;
+        $text = preg_replace('/(?<!\\\\)\\*\\*([^*]+)\\*\\*/u', '<strong>$1</strong>', $text) ?? $text;
+        $text = preg_replace('/(?<!\\\\)`([^`]+)`/u', '<code>$1</code>', $text) ?? $text;
+        // Unescape markdown punctuation that was escaped for agent markdown safety.
+        $text = str_replace(['\\\\`', '\\\\[', '\\\\]', '\\\\|', '\\\\\\\\'], ['`', '[', ']', '|', '\\\\'], $text);
 
         return $text;
     }

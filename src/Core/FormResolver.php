@@ -185,6 +185,10 @@ final class FormResolver
                 $field['placeholder_template'] = $field['placeholder'];
                 $field['placeholder'] = $plain($field['placeholder']);
             }
+            if (isset($field['default']) && str_contains((string) $field['default'], ':')) {
+                $field['default_template'] = $field['default'];
+                $field['default'] = $plain($field['default']);
+            }
             if (isset($fnode['options']) && is_array($fnode['options'])) {
                 $field['options'] = [];
                 foreach ($fnode['options'] as $value => $label) {

@@ -345,10 +345,13 @@ class EmbassyIntegrationTest extends TestCase
     public function test_page_middleware_selects_json_and_markdown(): void
     {
         Route::middleware(['web', 'embassy.page:customers.show'])->get('/mw-customers/{customer}', function (string $customer) {
-            return [
+            $data = [
                 'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
                 'invoices' => [],
             ];
+            Embassy::provide($data);
+
+            return response()->json($data);
         });
 
         $json = $this->getJson('/mw-customers/42');
