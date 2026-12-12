@@ -306,6 +306,28 @@ class NegotiateIntegrationTest extends TestCase
         $response->assertSee('Customer: Ahmed', false);
     }
 
+    public function test_page_middleware_negotiates_json_and_markdown(): void
+    {
+        Route::middleware(['web', 'embassy.page:customers.show'])->get('/mw-customers/{customer}', function (string $customer) {
+            return [
+                'customer' => ['id' => (int) $customer, 'name' => 'Ahmed', 'balance' => 1500],
+                'invoices' => [],
+            ];
+        });
+
+        $json = $this->getJson('/mw-customers/42');
+        $json->assertOk();
+        $json->assertExactJson([
+            'customer' => ['id' => 42, 'name' => 'Ahmed', 'balance' => 1500],
+            'invoices' => [],
+        ]);
+
+        $md = $this->withHeaders(['Accept' => 'text/markdown'])->get('/mw-customers/42');
+        $md->assertOk();
+        $md->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
+        $md->assertSee('# Customer: Ahmed', false);
+    }
+
     public function test_agent_token_submit_does_not_require_session_csrf_token(): void
     {
         [$token, $cookieName, $cookieValue] = $this->agentToken();

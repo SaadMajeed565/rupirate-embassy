@@ -93,18 +93,36 @@ return Negotiate::page('customers.show', $data, [
 
 `Negotiate::page('customers.show', $data, 'Customers/Show')` is shorthand for Inertia.
 
-### Separate Vue SPA (no Inertia)
+### Middleware-only (no Negotiate::page() in controller)
 
-Keep SPA codebase separate; serve it JSON from Laravel and agents NYML from the same endpoint:
+Controllers can just return data; middleware negotiates the response:
 
 ```php
-Route::middleware(['auth:sanctum', 'embassy.format'])->get('/customers/{customer}', function (Customer $customer) {
-    $data = ['customer' => $customer->only('id', 'name', 'balance'), 'invoices' => ...];
+Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
+    ->get('/customers/{customer}', function (Customer $customer) {
+        return [
+            'customer' => $customer->only('id', 'name', 'balance'),
+            'invoices' => ...,
+        ];
+    });
+```
 
-    return Negotiate::page('customers.show', $data, [
-        'json' => fn (array $d) => response()->json($d),
+- JSON client => JSON (passthrough)
+- Agent (`Accept: text/markdown` / `.md` / AI UA) => NYML
+- Browser => default human channel (`EMBASSY_HUMAN_ADAPTER`) / configured page channel
+
+You can also set channels in `config/embassy.php` (`embassy.pages.*`) or route defaults (`embassy_channels`).
+
+### Separate Vue SPA (no Inertia)
+
+Same endpoint, same controller data; SPA stays separate and consumes JSON:
+
+```php
+Route::middleware(['auth:sanctum', 'embassy.format', 'embassy.page:customers.show'])
+    ->get('/customers/{customer}', fn (Customer $customer) => [
+        'customer' => $customer->only('id', 'name', 'balance'),
+        'invoices' => ...,
     ]);
-});
 ```
 
 Set default human fallback in config/env (one default): `EMBASSY_HUMAN_ADAPTER=inertia|blade|livewire|json`.

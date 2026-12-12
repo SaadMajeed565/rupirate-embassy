@@ -201,7 +201,9 @@ class EmbassyManager
     private function jsonResponse(mixed $handler, array $data, array $embassyProps, Request $request): mixed
     {
         $value = $handler;
-        if (is_callable($handler)) {
+        if ($handler === true || $handler === 'passthrough') {
+            $value = $data;
+        } elseif (is_callable($handler)) {
             $value = $handler($data, $embassyProps, $request);
         }
 

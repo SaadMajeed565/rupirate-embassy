@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
+use Rupirate\Embassy\Http\Middleware\EmbassyPageMiddleware;
 use Rupirate\Embassy\Http\Middleware\EmbassyTokenMiddleware;
 
 class EmbassyServiceProvider extends ServiceProvider
@@ -51,6 +52,7 @@ class EmbassyServiceProvider extends ServiceProvider
         //       ->middleware(['auth', 'throttle:60,1', 'embassy.token:customers.show,payment'])
         $router->aliasMiddleware('embassy.format', EmbassyFormatMiddleware::class);
         $router->aliasMiddleware('embassy.token', EmbassyTokenMiddleware::class);
+        $router->aliasMiddleware('embassy.page', EmbassyPageMiddleware::class);
 
         $this->registerCsrfExemption();
     }

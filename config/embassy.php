@@ -67,6 +67,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Page channel mappings (used by embassy.page middleware)
+    |--------------------------------------------------------------------------
+    | Define per-page channels when using middleware-only mode.
+    */
+    'pages' => [
+        // 'customers.show' => [
+        //     'inertia' => 'Customers/Show',
+        //     'blade' => 'customers.show',
+        //     'json' => true,
+        // ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | AI user-agents
     |--------------------------------------------------------------------------
     | Requests whose User-Agent contains any of these (case-insensitive)
