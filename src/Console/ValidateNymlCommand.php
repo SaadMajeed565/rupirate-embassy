@@ -8,7 +8,7 @@ use Rupirate\Embassy\EmbassyManager;
 
 class ValidateNymlCommand extends Command
 {
-    protected $signature = 'embassy:validate {key? : NYML page key, e.g. customers.show}';
+    protected $signature = 'embassy:validate {key? : NYML page key, e.g. customers.show} {--manifest : Print page manifest JSON for the key}';
 
     protected $description = 'Validate NYML definition files.';
 
@@ -25,6 +25,9 @@ class ValidateNymlCommand extends Command
         if (is_string($key) && $key !== '') {
             $embassy->loadPageNode($key);
             $this->info("OK: {$key}");
+            if ($this->option('manifest')) {
+                $this->line(json_encode($embassy->manifest($key), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            }
 
             return self::SUCCESS;
         }

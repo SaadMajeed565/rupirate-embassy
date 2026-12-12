@@ -138,6 +138,20 @@ class EmbassyManager
         return $data;
     }
 
+    public function manifest(string $key, array $data = []): array
+    {
+        [$pageNode, $filename] = $this->loadPageNode($key);
+        $normalized = $this->normalizeData($this->withVars($pageNode, $data));
+        $props = $this->humanProps($pageNode, $normalized, $filename);
+
+        return [
+            'key' => $key,
+            'strings' => array_keys($props['strings'] ?? []),
+            'lists' => array_keys($props['lists'] ?? []),
+            'forms' => $props['forms'] ?? [],
+        ];
+    }
+
     private function humanProps(Node $pageNode, array $normalized, string $filename): array
     {
         $props = HumanProps::build($pageNode, $normalized, [
