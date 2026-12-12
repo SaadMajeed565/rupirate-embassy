@@ -170,16 +170,13 @@ your controller runs. Without `embassy.token` on the route there is no
 exemption (fails closed). Human forms keep normal session CSRF; no agent
 token ever appears in human props.
 
-## Vue side
+## Human side
 
-`Negotiate::page('customers.show', …)` renders Inertia component
-`Customers/Show` by convention (override per call with `component:` or in
-config). Props: your raw data, plus `embassy` = `{ strings, lists, forms }`
-resolved server-side from the `.nyml` file. Strings are plain text, or link
-segments `[{text}, {text, href}]` when the template contains a link — handle
-both, render with `{{ }}`, **never `v-html`**. See
-[examples/vue/Customers/Show.vue](examples/vue/Customers/Show.vue) and
-[examples/](examples/) for a copyable controller + routes + Vue page.
+- **Inertia/Vue:** `Negotiate::page('customers.show', $data, 'Customers/Show')` (or `['inertia' => ...]`). Props include your raw data plus `embassy` = `{ strings, lists, forms }`.
+- **Blade/Livewire:** `['blade' => 'customers.show']` (view receives `$embassy` + your data).
+- **JSON/SPA API:** `['json' => fn (array $data) => ...]` returns your JSON for JSON clients; agents still get NYML.
+
+NYML strings are plain text, or link segments `[{text}, {text, href}]` when a template contains a link — handle both, render with `{{ }}`, never `v-html`. See [examples/vue/Customers/Show.vue](examples/vue/Customers/Show.vue) and [examples/](examples/).
 
 ## Configuration
 
@@ -196,7 +193,7 @@ both, render with `{{ }}`, **never `v-html`**. See
 | `EMBASSY_BASE_URL` | `APP_URL` / request host | Absolute URLs in markdown action blocks |
 | `EMBASSY_CHECK_URL` | — | Check-result URL sent on `409` |
 
-Also in config: `components` (page → Vue component overrides) and
+Also in config: `components` (page → Inertia component overrides) and
 `ai_user_agents` (the detection list).
 
 ## Security rules
