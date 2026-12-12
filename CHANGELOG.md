@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 — 2026-12-12
+
+### Added
+- Pagination-aware NYML lists: Laravel paginator/cursor paginator normalization and `pagination:` block rendering.
+- Conditional rendering with `when` / `unless`.
+- Richer form fields/attributes (textarea, checkbox/radio, hidden, file, placeholders/default/help/constraints) and multipart form rendering for file uploads.
+- Template helpers: indexed paths (`items.0.name`) and formatters `default`, `count`, `bool`, `json`, `lower`.
+- `vars:` defaults and path-safe `include:` preprocessing.
+- `embassy:validate` command (`--manifest`) and optional `llms.txt` endpoint config.
+- Per-route `embassy.token` check-url argument.
+
 ## 0.4.1 — 2026-12-12
 
 ### Added
