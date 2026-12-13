@@ -36,4 +36,4 @@
 - Tests (all): `vendor/bin/phpunit`
 - Core only: `vendor/bin/phpunit --testsuite=Core`
 - Feature only: `vendor/bin/phpunit --testsuite=Feature`
-- Format: `vendor/bin/pint --dirty --format agent`
+- Format: Pint is not a require-dev dependency (current Pint requires PHP ^8.3 and older releases are blocked by a security advisory, which breaks the PHP 8.2 CI matrix). Run Pint from a separate PHP 8.3+ install: `pint --dirty --format agent`
