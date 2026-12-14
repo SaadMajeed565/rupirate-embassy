@@ -125,7 +125,7 @@ class EmbassyTokenMiddleware
                 'fresh_token' => $resolvedForm
                     ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                     : null,
-                'base_url' => $this->config->get('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                'base_url' => $this->embassy->canonicalBaseUrl(),
             ]));
         }
 
@@ -149,7 +149,7 @@ class EmbassyTokenMiddleware
                     'fresh_token' => $resolvedForm
                         ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                         : null,
-                    'base_url' => $this->config->get('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                    'base_url' => $this->embassy->canonicalBaseUrl(),
                 ]));
             }
         }
@@ -181,7 +181,7 @@ class EmbassyTokenMiddleware
                     'fresh_token' => $resolvedForm
                         ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                         : null,
-                    'base_url' => $this->config->get('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                    'base_url' => $this->embassy->canonicalBaseUrl(),
                 ]));
             }
 
