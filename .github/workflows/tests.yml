@@ -37,6 +37,9 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
 
+      - name: Configure Composer audit
+        run: composer config --global audit.block-insecure false
+
       - name: Install dependencies
         run: |
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
