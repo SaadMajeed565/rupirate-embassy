@@ -32,7 +32,15 @@ trait EmbassyCsrfExemption
             : [];
         $this->except = $this->embassyInnerExcept;
         if (property_exists($inner, 'addHttpCookie')) {
-            $this->addHttpCookie = $inner->addHttpCookie;
+            try {
+                $this->addHttpCookie = $inner->addHttpCookie;
+            } catch (\Throwable) {
+                $prop = new \ReflectionProperty($inner, 'addHttpCookie');
+                if (PHP_VERSION_ID < 80100) {
+                    $prop->setAccessible(true);
+                }
+                $this->addHttpCookie = $prop->getValue($inner);
+            }
         }
     }
 
