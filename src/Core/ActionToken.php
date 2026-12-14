@@ -107,6 +107,9 @@ final class ActionToken
     {
         if (! empty($opts['claim'])) {
             $store = $opts['claim_store'] ?? $opts['claimStore'] ?? null;
+            if (! $store instanceof ClaimStore) {
+                return false;
+            }
 
             return self::claimInternal(
                 $token,
@@ -114,7 +117,7 @@ final class ActionToken
                 $route,
                 $params,
                 $method,
-                $store instanceof ClaimStore ? $store : null,
+                $store,
                 $opts,
             ) === 'ok';
         }

@@ -1,8 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy\Http\Middleware;
 
 use Closure;
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -36,7 +39,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EmbassyTokenMiddleware
 {
-    public function __construct(private EmbassyManager $embassy) {}
+    public function __construct(private EmbassyManager $embassy, private Config $config) {}
 
     public function handle(Request $request, Closure $next, ?string $page = null, ?string $form = null, ?string $checkUrl = null): Response
     {
@@ -101,7 +104,7 @@ class EmbassyTokenMiddleware
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'reused',
                 'accept' => $accept,
-                'check_url' => $checkUrl ?: config('embassy.check_url'),
+                'check_url' => $checkUrl ?: $this->config->get('embassy.check_url'),
             ]));
         }
 
@@ -127,7 +130,7 @@ class EmbassyTokenMiddleware
                 'fresh_token' => $resolvedForm
                     ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                     : null,
-                'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                'base_url' => $this->config->get('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
             ]));
         }
 
@@ -152,7 +155,7 @@ class EmbassyTokenMiddleware
                     'fresh_token' => $resolvedForm
                         ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                         : null,
-                    'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                    'base_url' => $this->config->get('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
                 ]));
             }
         }
@@ -186,16 +189,16 @@ class EmbassyTokenMiddleware
                     'fresh_token' => $resolvedForm
                         ? $this->embassy->freshToken($payload, $resolvedForm, $request)
                         : null,
-                    'base_url' => config('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
+                    'base_url' => $this->config->get('embassy.base_url') ?: $request->getSchemeAndHttpHost(),
                 ]));
             }
 
             // Ambiguous redirect (no explicit success flash) — return a safe generic
             // response with next location, but do not claim domain success.
             return $this->agentResponse(SubmitResponseRenderer::render([
-                'outcome' => 'success',
+                'outcome' => 'redirected',
                 'accept' => $accept,
-                'flash' => 'Request received.',
+                'flash' => 'Request received. Submission status not confirmed.',
                 'location' => $response->getTargetUrl(),
             ]));
         }

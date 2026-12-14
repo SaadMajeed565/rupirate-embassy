@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy;
 
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
@@ -184,7 +186,7 @@ class EmbassyManager
         if (is_string($default) && $this->hasChannel($channels, $default)) {
             $candidates[] = $default;
         }
-        foreach (['inertia', 'blade', 'livewire', 'html', 'json'] as $type) {
+        foreach (['inertia', 'blade', 'livewire', 'html'] as $type) {
             if (! in_array($type, $candidates, true) && $this->hasChannel($channels, $type)) {
                 $candidates[] = $type;
             }
@@ -606,8 +608,11 @@ class EmbassyManager
         return [$pageNode, basename($path)];
     }
 
-    private function readNyml(string $path, string $base, array $seen = []): string
+    private function readNyml(string $path, string $base, array $seen = [], int $depth = 0): string
     {
+        if ($depth > 20) {
+            throw new EmbassyConfigException("NYML include depth exceeded: {$path}");
+        }
         $real = realpath($path);
         $realBase = realpath($base) ?: $base;
         if ($real === false || ! str_starts_with($real, rtrim($realBase, '/').'/')) {
@@ -617,8 +622,11 @@ class EmbassyManager
             throw new EmbassyConfigException("NYML include cycle detected: {$path}");
         }
         $seen[$real] = true;
-        $source = file_get_contents($real);
-        $lines = preg_split('/\r\n|\r|\n/', $source ?: '') ?: [];
+        $source = @file_get_contents($real);
+        if ($source === false) {
+            throw new EmbassyConfigException("NYML file could not be read: {$path}");
+        }
+        $lines = preg_split('/\r\n|\r|\n/', $source) ?: [];
         $out = [];
         $multilineIndent = null;
         foreach ($lines as $line) {
@@ -643,7 +651,7 @@ class EmbassyManager
                 $indent = $m[1];
                 $include = str_replace('.', '/', $m[2]);
                 $includePath = $base.'/'.$include.'.nyml';
-                $included = $this->readNyml($includePath, $base, $seen);
+                $included = $this->readNyml($includePath, $base, $seen, $depth + 1);
                 $includedLines = preg_split('/\r\n|\r|\n/', rtrim($included, "\n")) ?: [];
                 $min = null;
                 foreach ($includedLines as $incLine) {

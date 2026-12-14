@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy\Claim;
 
 use Illuminate\Contracts\Cache\Repository;

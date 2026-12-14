@@ -168,7 +168,7 @@ Route::middleware(['auth', 'throttle:10,1', 'embassy.token:customers.show,paymen
 
 What middleware does:
 - `embassy.page` (or `embassy.page:customers.show`): for agent/JSON-negotiated requests, renders NYML/JSON using data you pass via `Embassy::provide($data)`. Normal browser HTML passes through. If an agent/JSON request reaches a route with `embassy.page` but the controller never called `Embassy::provide($data)`, Embassy fails closed with `406` instead of silently returning the human page. (The `.md` stripper from step 2 is global; do not also add `embassy.format` as route middleware.)
-- `embassy.token:customers.show,payment`: validates signed one-time token for that NYML form. Use it after `auth` and throttling.
+- `embassy.token:customers.show,payment`: validates signed one-time token for that NYML form. Use it after `auth` and throttling. Optional 4th arg sets a 409 check-result URL (`embassy.token:page,form,/result`); fallback is `embassy.check_url` / `EMBASSY_CHECK_URL`.
 
 ## 6. Test it
 

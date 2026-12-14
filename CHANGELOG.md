@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Ambiguous agent submit redirects (no explicit success flash/errors) now return HTTP 202 with `Status: received_unconfirmed` / `data-embassy-status="received_unconfirmed"` instead of looking like a confirmed 200 success.
+- Missing placeholder data in `when`/`unless` now fails in strict mode (same as other placeholders) instead of silently hiding/showing blocks.
+- `ActionToken::verify()` with `claim => true` but no claim store now returns `false` instead of throwing.
+- CSRF wrapper now respects framework static `neverVerify` via late static binding; minor `.md` route-detection cleanup.
+
+### Changed
+- Previous-input echo for validation responses is emitted only when a resolved form schema is available (safe field allowlist); unresolved-form 422s no longer echo request input.
+
 ## 0.5.0 — 2026-12-12
 
 ### Added

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy\Facades;
 
 use Rupirate\Embassy;

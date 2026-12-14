@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate;
 
 if (class_exists(Embassy::class, false)) {

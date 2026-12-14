@@ -1,20 +1,21 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy\Http\Middleware;
 
 use Closure;
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Support\Arrayable;
-use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Rupirate\Embassy\EmbassyManager;
 use Rupirate\Embassy\VisitorDetector;
-use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class EmbassyPageMiddleware
 {
-    public function __construct(private EmbassyManager $embassy, private VisitorDetector $detector) {}
+    public function __construct(private EmbassyManager $embassy, private VisitorDetector $detector, private Config $config) {}
 
     /**
      * Render agent/JSON responses without forcing Embassy::page() in controllers.
@@ -123,7 +124,7 @@ class EmbassyPageMiddleware
     private function hasExplicitJsonChannel(Request $request, string $key, array $params): bool
     {
         $route = $request->route();
-        $defaults = $route?->defaults['embassy_channels'] ?? config('embassy.pages.'.$key, []);
+        $defaults = $route?->defaults['embassy_channels'] ?? $this->config->get('embassy.pages.'.$key, []);
         if (is_array($defaults) && array_key_exists('json', $defaults)) {
             return true;
         }
@@ -140,7 +141,7 @@ class EmbassyPageMiddleware
     private function channels(Request $request, string $key, array $params): array
     {
         $route = $request->route();
-        $channels = $route?->defaults['embassy_channels'] ?? config('embassy.pages.'.$key, []);
+        $channels = $route?->defaults['embassy_channels'] ?? $this->config->get('embassy.pages.'.$key, []);
         if (! is_array($channels)) {
             $channels = [];
         }
@@ -168,8 +169,8 @@ class EmbassyPageMiddleware
             }
         }
 
-        if (! isset($channels['inertia']) && config('embassy.components.'.$key)) {
-            $channels['inertia'] = config('embassy.components.'.$key);
+        if (! isset($channels['inertia']) && $this->config->get('embassy.components.'.$key)) {
+            $channels['inertia'] = $this->config->get('embassy.components.'.$key);
         }
         // No implicit json channel; JSON requests keep original JSON unless explicitly configured.
 

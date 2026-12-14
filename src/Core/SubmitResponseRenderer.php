@@ -109,19 +109,22 @@ final class SubmitResponseRenderer
         $prev = self::previousInput(is_array($previousInput) ? $previousInput : null, $form);
         $noticeHtml = '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>';
 
-        if ($outcome === 'success') {
-            $status = 200;
-            $message = ($flash !== null && $flash !== false && $flash !== '') ? (string) $flash : 'Done.';
+        if ($outcome === 'success' || $outcome === 'redirected') {
+            $status = $outcome === 'redirected' ? 202 : 200;
+            $statusLabel = $outcome === 'redirected' ? 'received_unconfirmed' : 'ok';
+            $message = ($flash !== null && $flash !== false && $flash !== '')
+                ? (string) $flash
+                : ($outcome === 'redirected' ? 'Request received. Submission status not confirmed.' : 'Done.');
             if ($location) {
                 $headers['Location'] = (string) $location;
             }
             if ($fmt === 'markdown') {
-                $body = Nyml::UNTRUSTED_NOTICE."\n\n".Escaper::escapeValue($message)."\n";
+                $body = Nyml::UNTRUSTED_NOTICE."\n\nStatus: {$statusLabel}\n\n".Escaper::escapeValue($message)."\n";
                 if ($location) {
                     $body .= "\nNext: [Continue](".SafeUrl::sanitize($location).")\n";
                 }
             } else {
-                $body = $noticeHtml."\n<p>".Escaper::html($message)."</p>\n";
+                $body = $noticeHtml."\n<p data-embassy-status=\"{$statusLabel}\">".Escaper::html($message)."</p>\n";
                 if ($location) {
                     $body .= '<p>Next: <a href="'.Escaper::html(SafeUrl::sanitize($location))
                         .'">Continue</a></p>'."\n";
@@ -220,18 +223,21 @@ final class SubmitResponseRenderer
      */
     public static function previousInput(?array $previous, ?array $form = null): array
     {
-        $allowed = null;
+        // Without a known form schema we cannot safely allowlist fields, so
+        // echo nothing (prevents leaking app-specific sensitive/PII fields).
+        if ($form === null) {
+            return [];
+        }
+
+        $allowed = [];
         $deniedFields = [];
-        if ($form !== null) {
-            $allowed = [];
-            foreach ($form['fields'] ?? [] as $field) {
-                $name = (string) ($field['name'] ?? '');
-                if ($name !== '') {
-                    $allowed[strtolower($name)] = true;
-                }
-                if (in_array($field['type'] ?? null, ['password', 'file'], true)) {
-                    $deniedFields[] = strtolower($name);
-                }
+        foreach ($form['fields'] ?? [] as $field) {
+            $name = (string) ($field['name'] ?? '');
+            if ($name !== '') {
+                $allowed[strtolower($name)] = true;
+            }
+            if (in_array($field['type'] ?? null, ['password', 'file'], true)) {
+                $deniedFields[] = strtolower($name);
             }
         }
 

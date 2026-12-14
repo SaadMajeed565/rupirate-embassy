@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy\Http\Middleware\Concerns;
 
 /**
@@ -36,10 +38,12 @@ trait EmbassyCsrfExemption
 
     public function getExcludedPaths()
     {
+        $neverVerify = static::$neverVerify ?? [];
+
         return array_values(array_unique(array_merge(
             $this->embassyInnerExcept,
             $this->except ?? [],
-            self::$neverVerify ?? []
+            is_array($neverVerify) ? $neverVerify : []
         )));
     }
 

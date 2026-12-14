@@ -1,5 +1,11 @@
 /.github export-ignore
+/docs export-ignore
+/examples export-ignore
 /tests export-ignore
 /.gitignore export-ignore
 /.gitattributes export-ignore
 /phpunit.xml.dist export-ignore
+/AGENTS.md export-ignore
+/SECURITY.md export-ignore
+/CHANGELOG.md export-ignore
+/composer.lock export-ignore

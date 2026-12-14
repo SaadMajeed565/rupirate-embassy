@@ -48,7 +48,7 @@ final class HumanProps
 
         AudienceValidator::validate($treeOrPage, $filename);
         $data = AgentRenderer::withVars($treeOrPage, $data);
-        if (! Condition::visible($treeOrPage, $data, $filename)) {
+        if (! Condition::visible($treeOrPage, $data, $filename, $strict)) {
             return ['strings' => [], 'lists' => [], 'forms' => []];
         }
 
@@ -78,13 +78,13 @@ final class HumanProps
                     continue;
                 }
                 if ($key === 'human_only') {
-                    if (Condition::visible($child, $data, $filename)) {
+                    if (Condition::visible($child, $data, $filename, $strict)) {
                         $walk($child, $prefix, $owner);
                     }
 
                     continue;
                 }
-                if (! Condition::visible($child, $data, $filename)) {
+                if (! Condition::visible($child, $data, $filename, $strict)) {
                     continue;
                 }
                 $path = $prefix !== '' ? "{$prefix}.{$key}" : $key;

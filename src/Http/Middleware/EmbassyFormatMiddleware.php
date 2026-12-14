@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Rupirate\Embassy\Http\Middleware;
 
 use Closure;
@@ -36,7 +38,7 @@ class EmbassyFormatMiddleware
                 $original = Request::create('/'.$path, $request->getMethod());
                 $matched = $router->getRoutes()->match($original);
                 $routeUri = (string) $matched->uri();
-                $hasExplicitMdRoute = str_ends_with($routeUri, '.md') || str_contains($routeUri, '{') === false && str_ends_with($routeUri, '.md');
+                $hasExplicitMdRoute = str_ends_with($routeUri, '.md');
             } catch (\Throwable) {
                 $hasExplicitMdRoute = false;
             }
@@ -73,13 +75,17 @@ class EmbassyFormatMiddleware
 
         $response = $next($request);
 
-        // Format depends on UA/Accept/URL suffix: caches must vary on them.
-        $vary = collect(explode(',', (string) $response->headers->get('Vary')))
-            ->map(fn ($v) => trim($v))->filter()
-            ->merge(['User-Agent', 'Accept', 'Cookie'])
-            ->unique(fn ($v) => strtolower($v))
-            ->implode(', ');
-        $response->headers->set('Vary', $vary);
+        // Format depends on UA/Accept/URL suffix for negotiable requests.
+        $negotiable = $request->attributes->get('embassy_format') === 'agent_markdown'
+            || in_array($request->getMethod(), ['GET', 'HEAD'], true);
+        if ($negotiable) {
+            $vary = collect(explode(',', (string) $response->headers->get('Vary')))
+                ->map(fn ($v) => trim($v))->filter()
+                ->merge(['User-Agent', 'Accept', 'Cookie'])
+                ->unique(fn ($v) => strtolower($v))
+                ->implode(', ');
+            $response->headers->set('Vary', $vary);
+        }
 
         return $response;
     }

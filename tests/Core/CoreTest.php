@@ -890,6 +890,7 @@ class CoreTest extends TestCase
         $this->assertSame('private, no-store', $resp['headers']['Cache-Control']);
         $this->assertSame('Accept, Cookie', $resp['headers']['Vary']);
         $this->assertSame('text/markdown; charset=utf-8', $resp['content_type']);
+        $this->assertStringContainsString('Status: ok', $resp['body']);
         $this->assertStringContainsString('Payment recorded.', $resp['body']);
         $this->assertStringContainsString('Next: [Continue](/customers/42)', $resp['body']);
 
@@ -897,7 +898,8 @@ class CoreTest extends TestCase
             'outcome' => 'success',
             'accept' => 'text/html',
         ]);
-        $this->assertStringContainsString('<p>Done.</p>', $htmlResp['body']); // default flash
+        $this->assertStringContainsString('data-embassy-status="ok"', $htmlResp['body']);
+        $this->assertStringContainsString('>Done.</p>', $htmlResp['body']); // default flash
 
         $this->assertTrue(AcceptNegotiator::acceptsMarkdown('text/html, text/markdown;q=0.5'));
         $this->assertFalse(AcceptNegotiator::acceptsMarkdown('text/markdown;q=0, text/html'));

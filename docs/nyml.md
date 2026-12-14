@@ -36,9 +36,9 @@ show:
 
 ### Indentation
 
-- Use **2 spaces** per indentation level.
+- Indent with **2 spaces** per level.
 - Tabs are not allowed in indentation.
-- Indentation must not jump levels (go one level deeper at a time).
+- Do not skip levels; indent one level deeper at a time.
 
 ### Lines
 
@@ -50,9 +50,9 @@ show:
 title: Hello
 ```
 
-### Key/value
+### Keys and values
 
-A line is either a block key or a leaf value:
+A line is either a block key or a leaf:
 
 ```nyml
 title: Hello world
@@ -61,9 +61,9 @@ details:
 ```
 
 Rules:
-- Key format: `[a-z_][a-z0-9_]*`
-- The first `:` separates key and value.
-- Text after `:` (and one space) is the value.
+- Key format: `[a-z_][a-z0-9_]*`.
+- The first `:` separates the key from the value.
+- For a leaf, the text after `:` and one space is the value.
 - Values are raw text (no quotes needed).
 - `//` starts a comment only at the start of a line; `title: Hello // note` keeps `// note` in the value.
 
@@ -107,10 +107,11 @@ id_line: ID #:customer.id
 ```
 
 Syntax:
-- Starts with `:`
-- Name: `[a-z_][a-z0-9_]*` with optional dot segments (`:customer.profile.email`, `:items.0.name`)
-- May include formatter chain: `:customer.balance|number`
-- A placeholder must be preceded by a space or one of `([{#"'>=/` (or start of line), so `12:30`, `https://…`, and `Balance due:` are literal text. A glued placeholder like `x:quantity` is an error in strict mode — write `x :quantity`.
+- Starts with `:`.
+- Name: `[a-z_][a-z0-9_]*` with optional dot segments (`:customer.profile.email`, `:items.0.name`).
+- May include a formatter chain: `:customer.balance|number`.
+- A placeholder must appear at the start of a line, after whitespace, or after one of `([{#"'>=/`. This keeps `12:30`, `https://…`, and `Balance due:` as literal text. A backtick is not a placeholder boundary, so `` `:status` `` stays literal.
+- A placeholder glued to a word character (for example `x:quantity`) is an error in strict mode. Write `x :quantity` to resolve the value. Use `::name` only when you want the literal text `:name`.
 
 Escaping:
 - `::name` renders a literal `:name`.
@@ -126,8 +127,8 @@ profile: Contact: :customer.email
 ### Missing values
 
 - If a placeholder path is missing, rendering fails in strict mode.
-- In non-strict mode, missing values render as empty.
-- `default(...)` can provide a fallback.
+- In non-strict mode, a missing value renders as empty (the raw `:placeholder` is never leaked).
+- `default(...)` provides a fallback.
 
 ```nyml
 name: Hello :customer.name|default(Guest)
@@ -156,37 +157,40 @@ Available formatters:
 
 | Formatter | Example | Result |
 |---|---|---|
-| `number` | `:amount|number` | Number formatting |
-| `money` | `:amount|money` or `:amount|money(Rs)` | Money formatting (optional prefix) |
-| `date(format)` | `:created_at|date(d M Y)` | Date formatting |
-| `upper` | `:status|upper` | Uppercase |
-| `lower` | `:status|lower` | Lowercase |
-| `title` | `:name|title` | Title case |
-| `default(value)` | `:name|default(Guest)` | Fallback when empty/null/false |
-| `count` | `:items|count` | Count items/characters |
-| `bool` | `:active|bool` | `true` or `false` |
-| `json` | `:payload|json` | JSON string (escaped like other values; add `\|raw` for literal JSON) |
-| `raw` | `:html|raw` | Skip value escaping (trusted content only) |
+| `number` | `:amount\|number` | Number formatting |
+| `money` | `:amount\|money` or `:amount\|money(Rs)` | Money formatting (optional prefix) |
+| `date(format)` | `:created_at\|date(d M Y)` | Date formatting |
+| `upper` | `:status\|upper` | Uppercase |
+| `lower` | `:status\|lower` | Lowercase |
+| `title` | `:name\|title` | Title case |
+| `default(value)` | `:name\|default(Guest)` | Fallback when the value is null, empty, `false`, or an empty list |
+| `count` | `:items\|count` | Count items or characters |
+| `bool` | `:active\|bool` | `true` or `false` |
+| `json` | `:payload\|json` | JSON string (escaped like other values; add `\|raw` for literal JSON) |
+| `raw` | `:html\|raw` | Skip value escaping (trusted content only) |
 
 Notes:
 - Unknown formatter names are errors.
 - Formatter arguments go in parentheses and must not contain `:`.
-- In a markdown table row, escape formatter pipes as `\|` when needed.
+- In NYML, formatter pipes are written as `|` (for example `:amount|number`).
+- In a Markdown table row, escape formatter pipes as `\|` so Markdown does not treat them as column separators. The table above uses `\|` for that reason.
 
 ## Text and links
 
-Values are text/markdown content.
+Values are text/Markdown content.
 
 ```nyml
 help: Read the [refund policy](/refunds) before recording a payment.
-guide: Open the [billing guide](/docs/billing "Billing guide").
+guide: [billing guide](/docs/billing)
 ```
 
-Links use markdown link syntax: `[label](url)`. Link titles (`[label](url "title")`) are not supported and render literally. Only `http`/`https`/`mailto`/`tel` and site-relative (`/…`, `#…`, `?…`) URLs are kept; anything else (including `javascript:` and protocol-relative `//host`) becomes `#`.
+Links use Markdown link syntax: `[label](url)`. Link titles (`[label](url "title")`) are not supported and render as literal text.
+
+Only these URL forms are kept: `http`, `https`, `mailto`, `tel`, and site-relative URLs (`/…`, `#…`, `?…`). Any other URL (including `javascript:` and protocol-relative `//host`) is replaced with `#`.
 
 ## Conditionals (`when` / `unless`)
 
-Blocks can be conditionally visible.
+Blocks can be shown conditionally.
 
 ```nyml
 warning:
@@ -201,8 +205,9 @@ inactive:
 Rules:
 - `when` shows the block only when the value is truthy.
 - `unless` shows the block only when the value is not truthy.
-- Use a placeholder (`:path`) or a literal (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`). A bare path without the leading `:` (for example `when: customer.overdue`) is an error, never silently truthy.
-- Conditionals work on any block, including a form block and inside `human_only:` / `agent_only:`.
+- Use a placeholder (`:path`) or a literal (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`, `null`, or `~`).
+- A bare path without a leading `:` (for example `when: customer.overdue`) is an error. It is never treated as truthy.
+- Conditionals work on any block, including `form` blocks and blocks inside `human_only:` / `agent_only:`.
 
 ## Lists (`each`)
 
@@ -217,10 +222,10 @@ invoices:
 
 Rules:
 - The list block key (`invoices`) selects the data source.
-- `each` is the template for each item.
-- Inside `each`, placeholders can read item fields (`:number`, `:status`).
+- `each` is the template rendered for each item.
+- Inside `each`, placeholders read item fields (`:number`, `:status`). Item fields shadow page-level data with the same name.
 - `heading` is optional.
-- `empty` is optional and shown when there are no items.
+- `empty` is optional and is shown when there are no items.
 
 ### Pagination
 
@@ -236,7 +241,7 @@ invoices:
     next: [Next](:pagination.next_url)
 ```
 
-Pagination fields are available under `:pagination.*` (for example `prev_url`, `next_url`, `current_page`).
+Pagination fields are available under `:pagination.*` (for example `prev_url`, `next_url`, `current_page`). A `pagination` block is rendered as pagination only inside a list block that has `each`.
 
 ## Forms
 
@@ -265,12 +270,12 @@ payment:
 - `agent` — whether the form is exposed to agent output (`true`/`false`).
 - `route` — route/action name (not a literal URL).
 - `params` — route parameters map.
-- `method` — HTTP method. Agent forms (`agent: true`) must use `POST`, `PUT`, `PATCH`, or `DELETE`; human-only forms may also use `GET`.
-- `ttl` — token lifetime in seconds, 1 to 86400.
+- `method` — HTTP method. Agent-exposed forms (`agent: true`) must use `POST`, `PUT`, `PATCH`, or `DELETE`. Human-only forms may also use `GET`.
+- `ttl` — token lifetime in seconds (`1` to `86400`).
 - `fields` — field definitions.
 - `submit` — submit label.
 
-`route` must be a route name like `customers.payments.store`. Literal paths/URLs are not allowed.
+`route` must be a route name like `customers.payments.store`. Literal paths and URLs are not allowed.
 
 ### Fields
 
@@ -312,11 +317,11 @@ method:
     bank: Bank transfer
 ```
 
-`options` is a map of value -> label.
+`options` is a map of value -> label. Static option keys follow the same key rules as other NYML keys. For dynamic options, `each`, `value`, and `label` are reserved keys inside `options:` (see below); use an `each` loop for values that are not valid static keys, such as numeric IDs.
 
 ### Dynamic options (`each`)
 
-Populate options from controller data with the same `each` loop used for lists, inside `options:`:
+Populate options from controller data with an `each` loop inside `options:`:
 
 ```nyml
 product_id:
@@ -329,9 +334,9 @@ product_id:
 ```
 
 - `each` — data path to a list of items; one option is rendered per item.
-- `value` — placeholder template for the option value, rendered per item (default: the item's `id`, then `value` field). A single-placeholder value must resolve to a scalar.
-- `label` — placeholder template rendered per item (default: the item's `name`/`label`/`title`, then the value).
-- Static entries combine with the loop in authored order: entries written before `each:` come first, entries after it come last. At most 1000 loop options.
+- `value` — template for the option value, rendered per item. Default: the item's `id`, then `value`. A single-placeholder value must resolve to a scalar.
+- `label` — template rendered per item. Default: the item's `name`, `label`, `title`, then the value.
+- Static entries and the loop can be combined in authored order: entries before `each:` come first, entries after it come last. The loop is limited to 1000 options.
 
 ## Audience blocks
 
@@ -352,9 +357,9 @@ Allowed blocks:
 Rules:
 - Audience blocks are transparent to key paths.
 - They cannot be nested inside each other.
-- They are not allowed inside `form` or inside an `each` list block.
-- The same key may be shared, human-only, agent-only, or defined once per audience (human+agent pair).
-- Shared + audience-specific for the same key is an error.
+- They are not allowed inside a `form:` block or inside an `each` list block.
+- The same key may be shared, human-only, agent-only, or defined once per audience (a human + agent pair).
+- Defining the same key as both shared and audience-specific is an error.
 - A form inside `human_only` cannot set `agent: true`.
 
 ## Variables (`vars` / `let`)
@@ -369,11 +374,11 @@ show:
   balance: Balance due: :currency :customer.balance|number
 ```
 
-`vars`/`let` values are used as defaults when data does not provide the key. The `vars:` block itself is never rendered. It belongs at the top level of a page node.
+`vars`/`let` values are used as defaults when data does not provide the key. The `vars:`/`let:` block itself is never rendered. Place it at the top level of a page node.
 
 ## Includes
 
-`include` inserts another NYML file’s content at the current indentation.
+`include` inserts another NYML file's content at the current indentation.
 
 ```nyml
 show:
@@ -383,9 +388,11 @@ show:
 
 Notes:
 - `include:` is a preprocessor line.
-- Dots can be used as path separators (`shared.header` reads `shared/header.nyml` under the definitions path; the `.nyml` extension is added for you).
-- Included content is indented to match the include location.
-- Includes must stay inside the definitions path; cycles are an error. An `include:` line inside a `|` multiline block is literal text.
+- Dots can be used as path separators (`shared.header` reads `shared/header.nyml` under the definitions path). The `.nyml` extension is added automatically.
+- Included content is dedented by its common leading indent, then re-indented to match the include location.
+- Includes must stay inside the definitions path.
+- Include cycles are an error.
+- An `include:` line inside a `|` multiline block is treated as literal text, not as an include.
 
 ## Comments
 

@@ -70,7 +70,7 @@ class AgentRenderer
 
         AudienceValidator::validate($pageNode, $filename);
         $data = self::withVars($pageNode, $data);
-        if (! Condition::visible($pageNode, $data, $filename)) {
+        if (! Condition::visible($pageNode, $data, $filename, $strict)) {
             $notice = $markUntrusted
                 ? ($format === 'html'
                     ? '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>'
@@ -110,13 +110,13 @@ class AgentRenderer
                     continue;
                 }
                 if ($key === 'agent_only') {
-                    if (Condition::visible($child, $data, $filename)) {
+                    if (Condition::visible($child, $data, $filename, $strict)) {
                         $walk($child);
                     }
 
                     continue;
                 }
-                if (! Condition::visible($child, $data, $filename)) {
+                if (! Condition::visible($child, $data, $filename, $strict)) {
                     continue;
                 }
                 if ($child->isLeaf()) {

@@ -259,18 +259,14 @@ class AuditRegressionTest extends TestCase
         $this->assertTrue(AcceptNegotiator::acceptsMarkdown('text/html, text/markdown;q=0.5'));
     }
 
-    public function test_previous_input_sensitive_names_are_never_echoed(): void
+    public function test_previous_input_is_not_echoed_without_form_schema(): void
     {
         $out = SubmitResponseRenderer::previousInput([
             'new_password' => 'p1',
-            'credit_card' => '4111',
-            'otp_code' => '123456',
-            'api_key' => 'k',
             'amount' => '5',
-            'nested' => [['password' => 'deep']],
             'tags' => ['a', 'b'],
         ], null);
-        $this->assertSame(['amount' => '5', 'tags' => 'a, b'], $out);
+        $this->assertSame([], $out);
     }
 
     public function test_lower_formatter_is_unicode_aware(): void

@@ -18,16 +18,16 @@ final class Condition
     private function __construct() {}
 
     /** @param array<string, mixed> $data */
-    public static function visible(Node $node, array $data, ?string $filename = null): bool
+    public static function visible(Node $node, array $data, ?string $filename = null, bool $strict = true): bool
     {
         $when = $node->get('when');
         if ($when instanceof Node && $when->isLeaf()
-            && ! self::truthy(self::resolve((string) $when->value, $data, $when->line, $filename))) {
+            && ! self::truthy(self::resolve((string) $when->value, $data, $when->line, $filename, $strict))) {
             return false;
         }
         $unless = $node->get('unless');
         if ($unless instanceof Node && $unless->isLeaf()
-            && self::truthy(self::resolve((string) $unless->value, $data, $unless->line, $filename))) {
+            && self::truthy(self::resolve((string) $unless->value, $data, $unless->line, $filename, $strict))) {
             return false;
         }
 
@@ -44,7 +44,7 @@ final class Condition
     }
 
     /** @param array<string, mixed> $data */
-    public static function resolve(string $expr, array $data, ?int $line = null, ?string $filename = null): mixed
+    public static function resolve(string $expr, array $data, ?int $line = null, ?string $filename = null, bool $strict = false): mixed
     {
         $expr = trim($expr);
         if (str_starts_with($expr, ':')) {
@@ -57,7 +57,7 @@ final class Condition
                 );
             }
 
-            return TextRenderer::resolve($path, [$data], $line, false, $filename);
+            return TextRenderer::resolve($path, [$data], $line, $strict, $filename);
         }
 
         return match (strtolower($expr)) {
