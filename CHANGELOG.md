@@ -14,6 +14,7 @@
 
 ### Changed
 - Previous-input echo for validation responses is emitted only when a resolved form schema is available (safe field allowlist); unresolved-form 422s no longer echo request input.
+- Agent/AI-user-agent requests now receive markdown (`text/markdown`) instead of HTML; `.md` and `Accept: text/markdown` behavior unchanged.
 
 ## 0.5.0 — 2026-12-12
 

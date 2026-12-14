@@ -74,8 +74,8 @@ class EmbassyManager
         [$pageNode, $filename] = $this->loadPageNode($key);
         $normalized = $this->normalizeData($this->withVars($pageNode, $data));
 
-        if (in_array($format, ['agent_markdown', 'agent_html'], true)) {
-            return $this->agentResponse($request, $format, $pageNode, $normalized, $filename);
+        if ($format === 'agent_markdown') {
+            return $this->agentResponse($request, $pageNode, $normalized, $filename);
         }
 
         $embassyProps = $this->humanProps($pageNode, $normalized, $filename);
@@ -98,7 +98,7 @@ class EmbassyManager
         return $this->humanResponse($human['type'], $human['value'], $key, $normalized, $embassyProps, $request);
     }
 
-    private function agentResponse(Request $request, string $format, Node $pageNode, array $normalized, string $filename): Response
+    private function agentResponse(Request $request, Node $pageNode, array $normalized, string $filename): Response
     {
         $renderer = new AgentRenderer([
             'secret' => $this->secret(),
@@ -113,14 +113,8 @@ class EmbassyManager
             'filename' => $filename,
         ]);
 
-        $body = $format === 'agent_markdown'
-            ? $renderer->renderMarkdown($pageNode, $normalized)
-            : $renderer->renderHtml($pageNode, $normalized);
-
-        return new Response($body, 200, [
-            'Content-Type' => $format === 'agent_markdown'
-                ? 'text/markdown; charset=utf-8'
-                : 'text/html; charset=utf-8',
+        return new Response($renderer->renderMarkdown($pageNode, $normalized), 200, [
+            'Content-Type' => 'text/markdown; charset=utf-8',
             'Cache-Control' => 'private, no-store',
             'Vary' => 'User-Agent, Accept, Cookie',
         ]);

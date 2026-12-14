@@ -10,7 +10,7 @@ use Rupirate\Embassy\Core\AcceptNegotiator;
 /**
  * Decides the output format for a request.
  *
- * Formats: agent_markdown, agent_html, json, human.
+ * Formats: agent_markdown, json, human.
  * Detection chooses format only — never authorization.
  */
 class VisitorDetector
@@ -38,7 +38,7 @@ class VisitorDetector
         }
 
         if ($this->isAiUserAgent($request->userAgent())) {
-            return 'agent_html';
+            return 'agent_markdown';
         }
 
         return 'human';
@@ -46,7 +46,7 @@ class VisitorDetector
 
     public function isAgent(Request $request): bool
     {
-        return in_array($this->format($request), ['agent_markdown', 'agent_html'], true);
+        return $this->format($request) === 'agent_markdown';
     }
 
     public function isAiUserAgent(?string $userAgent): bool

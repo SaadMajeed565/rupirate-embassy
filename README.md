@@ -9,7 +9,7 @@
 Serve the same Laravel page to humans and AI agents.
 
 - Humans get your normal Laravel response (`Inertia::render()`, `view()`, JSON).
-- AI agents get semantic markdown/HTML with real forms.
+- AI agents get semantic markdown with real forms.
 - Agent form submits use a signed one-time `_embassy_token` (not session CSRF).
 
 See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
@@ -19,7 +19,7 @@ See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
 | Visitor | Response |
 |---|---|
 | Normal browser | Your normal controller response |
-| AI user-agent (`GPTBot`, `ClaudeBot`, etc.) | Agent HTML/markdown from your `.nyml` |
+| AI user-agent (`GPTBot`, `ClaudeBot`, etc.) | Agent markdown from your `.nyml` |
 | `Accept: text/markdown` or `/page.md` | Agent markdown |
 | `Accept: application/json` (json channel configured) | JSON |
 
@@ -197,7 +197,7 @@ curl -c /tmp/jar.txt https://app.test/customers/42.md
 curl -c /tmp/jar.txt -A "GPTBot" https://app.test/customers/42
 ```
 
-Returns NYML markdown/agent HTML, including a form with a signed `_embassy_token`.
+Returns NYML markdown with a described action and signed `_embassy_token`.
 
 ## 7. Agent submits the form
 

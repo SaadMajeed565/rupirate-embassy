@@ -43,7 +43,7 @@ class EmbassyPageMiddleware
         }
 
         $format = $this->detector->format($request);
-        $isAgent = in_array($format, ['agent_markdown', 'agent_html'], true);
+        $isAgent = $format === 'agent_markdown';
         $isJson = $format === 'json';
 
         // Human HTML: never interfere; devs can return Inertia::render()/view() freely.

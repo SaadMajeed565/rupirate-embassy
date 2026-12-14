@@ -25,8 +25,8 @@ class CustomerController extends Controller
 
         return Inertia::render('Customers/Show', $data);
         // Human  -> normal Inertia response
-        // AI UA  -> plain agent HTML with a signed-token payment form
-        // .md / Accept: text/markdown -> agent markdown + [Action] block
+        // AI UA  -> agent markdown with a signed-token action
+        // .md / Accept: text/markdown -> same agent markdown + [Action] block
     }
 
     public function storePayment(Request $request, Customer $customer)

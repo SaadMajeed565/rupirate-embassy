@@ -89,19 +89,21 @@ class EmbassyIntegrationTest extends TestCase
         $this->assertStringNotContainsString('_embassy_token', $response->getContent());
     }
 
-    public function test_ai_user_agent_gets_agent_html_with_token_form(): void
+    public function test_ai_user_agent_gets_agent_markdown_with_token_action(): void
     {
         $response = $this->withHeaders(['User-Agent' => 'GPTBot/1.0'])->get('/customers/42');
 
         $response->assertOk();
-        $response->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
         $cacheControl = $response->headers->get('Cache-Control');
         $this->assertStringContainsString('private', $cacheControl);
         $this->assertStringContainsString('no-store', $cacheControl);
         $response->assertSee('To record a payment, use the action below', false);
         $response->assertDontSee('Click a row', false);
-        $response->assertSee('name="_embassy_token"', false);
-        $response->assertSee('<form method="POST" action="/customers/42/payments">', false);
+        $response->assertSee('[Action]', false);
+        $response->assertSee('URL: https://example.test/customers/42/payments', false);
+        $response->assertSee('Token field: _embassy_token', false);
+        $response->assertSee('Token: ', false);
     }
 
     public function test_accept_markdown_gets_agent_markdown(): void
@@ -127,8 +129,8 @@ class EmbassyIntegrationTest extends TestCase
     /** @return array{0:string,1:string,2:string} token + session cookie (cookie-keeping guest agent) */
     private function agentToken(): array
     {
-        $response = $this->withHeaders(['User-Agent' => 'ClaudeBot'])->get('/customers/42');
-        preg_match('/name="_embassy_token" value="([^"]+)"/', $response->getContent(), $m);
+        $response = $this->withHeaders(['Accept' => 'text/markdown', 'User-Agent' => 'ClaudeBot'])->get('/customers/42');
+        preg_match('/^Token: (\S+)$/m', $response->getContent(), $m);
         $this->assertNotEmpty($m[1] ?? null, 'agent page should carry a token');
         foreach ($response->headers->getCookies() as $cookie) {
             if (str_contains($cookie->getName(), 'session')) {
