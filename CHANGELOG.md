@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `embassy:make` command to scaffold NYML pages, including optional agent form route/params/fields.
 - Laravel 10 support (`illuminate/* ^10.0`, Testbench `^8.0`, PHPUnit `^10.5`) and CI coverage across Laravel 10-13.
 
 ### Fixed

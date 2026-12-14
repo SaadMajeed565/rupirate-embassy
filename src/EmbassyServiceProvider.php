@@ -10,6 +10,7 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use Rupirate\Embassy\Console\MakeNymlCommand;
 use Rupirate\Embassy\Console\ValidateNymlCommand;
 use Rupirate\Embassy\Http\Controllers\LlmsController;
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
@@ -48,6 +49,7 @@ class EmbassyServiceProvider extends ServiceProvider
             ], 'embassy-config');
 
             $this->commands([
+                MakeNymlCommand::class,
                 ValidateNymlCommand::class,
             ]);
         }

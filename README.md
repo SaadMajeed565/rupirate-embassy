@@ -112,11 +112,23 @@ show:
       submit: Record payment
 ```
 
+Or scaffold a starter file and edit the TODOs:
+
+```bash
+php artisan embassy:make customers.show \
+  --form=payment \
+  --route=payments.store \
+  --params=customer=:customer.id \
+  --field=amount:number:required:Amount \
+  --field=method:select:Method
+```
+
 Notes:
 - No quotes needed for normal text.
 - `|` starts a multiline block; indented lines below it are kept as-is (line breaks preserved).
 - Use `:customer.name` placeholders (from your controller data). Filters like `|number` are optional.
 - `show:` is the page key used by `embassy.page:customers.show` (or route-name default).
+- `embassy:make` creates missing nested files and appends new page nodes; it refuses to overwrite an existing page. Field specs are `name:type[:label][:required]`.
 
 ## 4. Write a normal controller
 
