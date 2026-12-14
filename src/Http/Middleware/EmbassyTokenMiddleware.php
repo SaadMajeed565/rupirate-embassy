@@ -50,12 +50,10 @@ class EmbassyTokenMiddleware
         if (! is_string($rawToken)) {
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'invalid',
-                'accept' => $request->headers->get('Accept'),
             ]));
         }
         $token = $rawToken;
 
-        $accept = $request->headers->get('Accept');
         $route = $request->route();
         $payload = ActionToken::decodeUnverified($token);
         $secret = $this->embassy->secret();
@@ -96,14 +94,12 @@ class EmbassyTokenMiddleware
         if ($status === 'invalid') {
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'invalid',
-                'accept' => $accept,
             ]));
         }
 
         if ($status === 'reused') {
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'reused',
-                'accept' => $accept,
                 'check_url' => $checkUrl ?: $this->config->get('embassy.check_url'),
             ]));
         }
@@ -123,7 +119,6 @@ class EmbassyTokenMiddleware
 
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'validation',
-                'accept' => $accept,
                 'errors' => $e->errors(),
                 'previous_input' => $request->except(['_embassy_token']),
                 'form' => $resolvedForm,
@@ -148,7 +143,6 @@ class EmbassyTokenMiddleware
 
                 return $this->agentResponse(SubmitResponseRenderer::render([
                     'outcome' => 'validation',
-                    'accept' => $accept,
                     'errors' => $errors->getBag('default')->messages(),
                     'previous_input' => $request->except(['_embassy_token']),
                     'form' => $resolvedForm,
@@ -169,7 +163,6 @@ class EmbassyTokenMiddleware
             if (is_string($flash) && $flash !== '') {
                 return $this->agentResponse(SubmitResponseRenderer::render([
                     'outcome' => 'success',
-                    'accept' => $accept,
                     'flash' => $flash,
                     'location' => $response->getTargetUrl(),
                 ]));
@@ -182,7 +175,6 @@ class EmbassyTokenMiddleware
 
                 return $this->agentResponse(SubmitResponseRenderer::render([
                     'outcome' => 'validation',
-                    'accept' => $accept,
                     'errors' => ['form' => ['Submission could not be completed.']],
                     'previous_input' => $request->except(['_embassy_token']),
                     'form' => $resolvedForm,
@@ -197,7 +189,6 @@ class EmbassyTokenMiddleware
             // response with next location, but do not claim domain success.
             return $this->agentResponse(SubmitResponseRenderer::render([
                 'outcome' => 'redirected',
-                'accept' => $accept,
                 'flash' => 'Request received. Submission status not confirmed.',
                 'location' => $response->getTargetUrl(),
             ]));

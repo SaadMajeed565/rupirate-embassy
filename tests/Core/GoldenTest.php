@@ -75,7 +75,7 @@ class GoldenTest extends TestCase
         $cfg = $this->config;
         $tree = Parser::parse($this->golden('customers.nyml'), 'customers.nyml');
         // Renderers/props take the PAGE node, as in the reference:
-        // render_agent_html(tree["show"], ...) / human_props(tree["show"], ...).
+        // render_agent_markdown(tree["show"], ...) / human_props(tree["show"], ...).
         $page = $tree->get('show');
         $this->assertNotNull($page);
 
@@ -87,10 +87,6 @@ class GoldenTest extends TestCase
             'user_id' => $cfg['user_id'],
             'nonce' => $cfg['nonce'],
         ]);
-        $this->assertSame(
-            $this->golden('customers.agent.html'),
-            $renderer->renderHtml($page, $this->data),
-        );
         $this->assertSame(
             $this->golden('customers.agent.md'),
             $renderer->renderMarkdown($page, $this->data),
@@ -136,28 +132,11 @@ class GoldenTest extends TestCase
         $cases = [
             'customers.submit-success.md' => SubmitResponseRenderer::render([
                 'outcome' => 'success',
-                'accept' => 'text/markdown',
-                'flash' => $cfg['flash'],
-                'location' => $cfg['location'],
-            ]),
-            'customers.submit-success.html' => SubmitResponseRenderer::render([
-                'outcome' => 'success',
-                'accept' => 'text/html',
                 'flash' => $cfg['flash'],
                 'location' => $cfg['location'],
             ]),
             'customers.submit-validation.md' => SubmitResponseRenderer::render([
                 'outcome' => 'validation',
-                'accept' => 'text/markdown',
-                'errors' => $cfg['errors'],
-                'previous_input' => $cfg['previous_input'],
-                'form' => $form,
-                'fresh_token' => $fresh,
-                'base_url' => $cfg['base_url'],
-            ]),
-            'customers.submit-validation.html' => SubmitResponseRenderer::render([
-                'outcome' => 'validation',
-                'accept' => 'text/html',
                 'errors' => $cfg['errors'],
                 'previous_input' => $cfg['previous_input'],
                 'form' => $form,

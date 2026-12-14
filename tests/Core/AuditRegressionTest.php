@@ -29,18 +29,18 @@ class AuditRegressionTest extends TestCase
     {
         $tree = Parser::parse("show:\n  help: See [:name](/safe) now\n");
         $data = ['name' => 'x](https://evil.example/phish) y'];
-        $html = $this->renderer()->renderHtml($tree->get('show'), $data);
-        $this->assertStringContainsString('<a href="/safe">', $html);
-        $this->assertStringNotContainsString('href="https://evil.example', $html);
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), $data);
+        $this->assertStringContainsString('[x\\](https://evil.example/phish) y](/safe)', $md);
+        $this->assertStringNotContainsString('[x](https://evil.example', $md);
     }
 
     public function test_data_value_cannot_spoof_emphasis_or_list(): void
     {
         $tree = Parser::parse("show:\n  title: :name\n");
-        $html = $this->renderer()->renderHtml($tree->get('show'), ['name' => '**bold**']);
-        $this->assertStringNotContainsString('<strong>', $html);
-        $html = $this->renderer()->renderHtml($tree->get('show'), ['name' => ' - list item']);
-        $this->assertStringNotContainsString('<li>', $html);
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => '**bold**']);
+        $this->assertStringContainsString('\\*\\*bold\\*\\*', $md);
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => ' - list item']);
+        $this->assertStringNotContainsString("\n- list item", $md);
         $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => '~~gone~~']);
         $this->assertStringContainsString('\\~\\~gone\\~\\~', $md);
     }
@@ -48,8 +48,8 @@ class AuditRegressionTest extends TestCase
     public function test_table_cell_pipe_in_value_does_not_split_column(): void
     {
         $tree = Parser::parse("show:\n  t: |\n    | Name | Note |\n    | --- | --- |\n    | :name | ok |\n");
-        $html = $this->renderer()->renderHtml($tree->get('show'), ['name' => 'a | b']);
-        $this->assertStringContainsString('<td>a | b</td><td>ok</td>', $html);
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => 'a | b']);
+        $this->assertStringContainsString('| a \| b | ok |', $md);
     }
 
     public function test_vars_defaults_work_in_core_and_are_not_rendered(): void
@@ -101,7 +101,7 @@ class AuditRegressionTest extends TestCase
                 ."      fields:\n        amount:\n          label: Amount\n      submit: Go\n"
             );
             try {
-                $this->renderer()->renderHtml($tree->get('show'), []);
+                $this->renderer()->renderMarkdown($tree->get('show'), []);
                 $this->fail("method {$method} should be rejected");
             } catch (NymlError $e) {
                 $this->assertStringContainsString('form method must be one of', $e->getMessage());
@@ -155,9 +155,7 @@ class AuditRegressionTest extends TestCase
         ]];
         $md = $this->renderer()->renderMarkdown($tree->get('show'), $data);
         $this->assertStringContainsString('4=Croissant (Rs 350)', $md);
-        $html = $this->renderer()->renderHtml($tree->get('show'), $data);
-        $this->assertStringContainsString('<option value="4">Croissant (Rs 350)</option>', $html);
-        $this->assertStringContainsString('Muffin &lt;b&gt;', $html);
+        $this->assertStringContainsString('5=Muffin &lt;b&gt;', $md);
 
         $props = HumanProps::build($tree->get('show'), $data, [
             'routes' => ['payments.store' => '/customers/{customer}/payments'],
@@ -177,11 +175,10 @@ class AuditRegressionTest extends TestCase
             ."          options:\n            none: None\n            each: :products\n      submit: Add\n"
         );
         $data = ['products' => [['id' => 4, 'name' => 'Croissant']]];
-        $html = $this->renderer()->renderHtml($tree->get('show'), $data);
-        $this->assertStringContainsString('value="none"', $html);
-        $this->assertStringContainsString('value="4"', $html);
-        $this->assertStringContainsString('Croissant', $html);
-        $this->assertLessThan(strpos($html, 'value="4"'), strpos($html, 'value="none"'));
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), $data);
+        $this->assertStringContainsString('none=None', $md);
+        $this->assertStringContainsString('4=Croissant', $md);
+        $this->assertLessThan(strpos($md, '4=Croissant'), strpos($md, 'none=None'));
     }
 
     public function test_each_options_reject_non_scalar_and_over_cap(): void
@@ -193,7 +190,7 @@ class AuditRegressionTest extends TestCase
             ."          options:\n            each: :products\n            value: :meta\n      submit: Add\n"
         );
         try {
-            $this->renderer()->renderHtml($tree->get('show'), [
+            $this->renderer()->renderMarkdown($tree->get('show'), [
                 'products' => [['id' => 4, 'meta' => ['nested']]],
             ]);
             $this->fail('non-scalar option value should error in strict mode');
@@ -210,7 +207,7 @@ class AuditRegressionTest extends TestCase
         );
         $this->expectException(NymlError::class);
         $this->expectExceptionMessageMatches('/more than 1000 items/');
-        $this->renderer()->renderHtml($tree->get('show'), ['products' => $many]);
+        $this->renderer()->renderMarkdown($tree->get('show'), ['products' => $many]);
     }
 
     public function test_removed_option_keys_are_not_reserved(): void
@@ -225,11 +222,11 @@ class AuditRegressionTest extends TestCase
             ."          label: Product\n          type: select\n"
             ."          {$removed}: :products\n      submit: Add\n"
         );
-        $html = $this->renderer()->renderHtml($tree->get('show'), [
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), [
             'products' => [['id' => 4, 'name' => 'Croissant']],
         ]);
-        $this->assertStringNotContainsString('<option', $html);
-        $this->assertStringNotContainsString('Croissant', $html);
+        $this->assertStringNotContainsString('4=Croissant', $md);
+        $this->assertStringNotContainsString('options:', $md);
     }
 
     public function test_glued_placeholder_is_strict_error(): void
@@ -255,8 +252,6 @@ class AuditRegressionTest extends TestCase
         $this->assertFalse(AcceptNegotiator::prefersMarkdown('application/json, text/markdown;q=0.1'));
         $this->assertTrue(AcceptNegotiator::prefersMarkdown('text/markdown'));
         $this->assertTrue(AcceptNegotiator::prefersMarkdown('text/markdown, text/html;q=0.9'));
-        // acceptsMarkdown keeps its "tolerates markdown" meaning.
-        $this->assertTrue(AcceptNegotiator::acceptsMarkdown('text/html, text/markdown;q=0.5'));
     }
 
     public function test_previous_input_is_not_echoed_without_form_schema(): void

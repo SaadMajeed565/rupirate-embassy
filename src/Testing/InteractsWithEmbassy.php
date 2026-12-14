@@ -66,8 +66,7 @@ trait InteractsWithEmbassy
     protected function embassyToken(TestResponse $response): string
     {
         $content = (string) $response->getContent();
-        if (preg_match('/^Token: (\S+)$/m', $content, $m)
-            || preg_match('/name="_embassy_token" value="([^"]+)"/', $content, $m)) {
+        if (preg_match('/^Token: (\S+)$/m', $content, $m)) {
             return $m[1];
         }
 

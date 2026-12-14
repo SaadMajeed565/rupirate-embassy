@@ -36,7 +36,7 @@ return [
     */
     'strict' => env('EMBASSY_STRICT'),
 
-    // Emit the untrusted-data notice at the top of both agent outputs.
+    // Emit the untrusted-data notice at the top of the agent output.
     'mark_untrusted' => env('EMBASSY_MARK_UNTRUSTED', true),
 
     // Default agent action-token lifetime, seconds (1..86400). Per-form

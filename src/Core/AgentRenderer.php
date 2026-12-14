@@ -5,13 +5,12 @@ declare(strict_types=1);
 namespace Rupirate\Embassy\Core;
 
 /**
- * The two agent outputs (reference render_agent_html /
- * render_agent_markdown), golden-locked byte for byte. Canonical agent
- * output ends with a single trailing newline.
+ * Agent markdown output (reference render_agent_markdown), golden-locked
+ * byte for byte. Canonical agent output ends with a single trailing
+ * newline.
  *
- * Both methods take the PAGE node (e.g. $tree->get('show')), mirroring
- * the reference render_agent_html(tree["show"], ...). Passing the whole
- * file tree renders every page node in file order.
+ * Rendering takes the PAGE node (e.g. $tree->get('show')). Passing the
+ * whole file tree renders every page node in file order.
  *
  * Options:
  *   secret        ?string  required to render agent forms (signed tokens)
@@ -42,22 +41,13 @@ class AgentRenderer
     }
 
     /** @param array<string, mixed> $data */
-    public function renderHtml(Node $pageNode, array $data): string
+    public function renderMarkdown(Node $pageNode, array $data): string
     {
-        return $this->render($pageNode, $data, 'html');
+        return $this->render($pageNode, $data);
     }
 
     /** @param array<string, mixed> $data */
-    public function renderMarkdown(Node $pageNode, array $data): string
-    {
-        return $this->render($pageNode, $data, 'markdown');
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     * @param  'html'|'markdown'  $format
-     */
-    public function render(Node $pageNode, array $data, string $format): string
+    public function render(Node $pageNode, array $data): string
     {
         $opts = $this->options;
         $secret = $opts['secret'] ?? null;
@@ -71,37 +61,27 @@ class AgentRenderer
         AudienceValidator::validate($pageNode, $filename);
         $data = self::withVars($pageNode, $data);
         if (! Condition::visible($pageNode, $data, $filename, $strict)) {
-            $notice = $markUntrusted
-                ? ($format === 'html'
-                    ? '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>'
-                    : Nyml::UNTRUSTED_NOTICE)
-                : null;
+            $notice = $markUntrusted ? Nyml::UNTRUSTED_NOTICE : null;
 
             return ($notice !== null ? $notice."\n" : "\n");
         }
 
         $blocks = [];
-        $emitText = static function (string $value, ?int $line) use (&$blocks, $data, $strict, $filename, $format): void {
-            $rendered = TextRenderer::render($value, $data, [
+        $emitText = static function (string $value, ?int $line) use (&$blocks, $data, $strict, $filename): void {
+            $blocks[] = TextRenderer::render($value, $data, [
                 'strict' => $strict,
                 'line' => $line,
                 'filename' => $filename,
-                'format' => $format,
             ]);
-            if ($format === 'html') {
-                array_push($blocks, ...self::textToHtml($rendered));
-            } else {
-                $blocks[] = $rendered;
-            }
         };
 
         $walk = function (Node $node) use (
-            &$walk, &$blocks, $emitText, $data, $strict, $filename, $format,
+            &$walk, &$blocks, $emitText, $data, $strict, $filename,
             $secret, $routes, $baseUrl, $tokenTtl, $opts,
         ): void {
             // Audience blocks render in file position: agent_only:
             // content is included in place, human_only: is left out of
-            // both agent outputs entirely (text, lists, and forms). A
+            // the agent output entirely (text, lists, and forms). A
             // form inside agent_only: still needs agent: true
             // (default-deny unchanged).
             foreach ($node->children as $key => $child) {
@@ -162,9 +142,7 @@ class AgentRenderer
                             'nonce_source' => $opts['nonce_source'] ?? $opts['nonceSource'] ?? null,
                         ],
                     );
-                    $blocks[] = $format === 'html'
-                        ? FormRenderer::html($resolved, $token)
-                        : FormRenderer::markdown($resolved, $token, $baseUrl !== null ? (string) $baseUrl : null);
+                    $blocks[] = FormRenderer::markdown($resolved, $token, $baseUrl !== null ? (string) $baseUrl : null);
                 } elseif ($child->has('each')) {
                     if ($child->has('heading')) {
                         $heading = $child->get('heading');
@@ -187,11 +165,7 @@ class AgentRenderer
                             ),
                             $items,
                         );
-                        if ($format === 'html') {
-                            array_push($blocks, ...self::textToHtml(implode("\n", $renderedItems)));
-                        } else {
-                            $blocks[] = implode("\n", $renderedItems);
-                        }
+                        $blocks[] = implode("\n", $renderedItems);
                     } elseif ($child->has('empty')) {
                         $empty = $child->get('empty');
                         $emitText((string) $empty->value, $empty->line);
@@ -207,11 +181,7 @@ class AgentRenderer
                                     'line' => $pChild->line,
                                     'filename' => $filename,
                                 ]);
-                                if ($format === 'html') {
-                                    array_push($blocks, ...self::textToHtml($lineValue));
-                                } else {
-                                    $blocks[] = $lineValue;
-                                }
+                                $blocks[] = $lineValue;
                             }
                         }
                     } elseif (is_array($pagination)) {
@@ -223,12 +193,7 @@ class AgentRenderer
                             $parts[] = '[Next]('.$pagination['next_url'].')';
                         }
                         if ($parts !== []) {
-                            $lineValue = implode(' | ', $parts);
-                            if ($format === 'html') {
-                                array_push($blocks, ...self::textToHtml($lineValue));
-                            } else {
-                                $blocks[] = $lineValue;
-                            }
+                            $blocks[] = implode(' | ', $parts);
                         }
                     }
                 } else {
@@ -240,22 +205,16 @@ class AgentRenderer
         $walk($pageNode);
 
         if ($markUntrusted) {
-            $notice = $format === 'html'
-                ? '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>'
-                : Nyml::UNTRUSTED_NOTICE;
-            array_unshift($blocks, $notice);
+            array_unshift($blocks, Nyml::UNTRUSTED_NOTICE);
         }
 
         $output = implode("\n", $blocks)."\n";
-        if ($format === 'markdown') {
-            $output = preg_replace_callback(
-                '/\[((?:\\.|[^\]])+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
-                static fn (array $m): string => '['.$m[1].']('.SafeUrl::sanitize(Escaper::unescapeHtml($m[2])).')',
-                $output,
-            ) ?? $output;
-        }
 
-        return $output;
+        return preg_replace_callback(
+            '/\[((?:\\.|[^\]])+)\]\(((?:[^()\s]|\([^)]*\))*)\)/u',
+            static fn (array $m): string => '['.$m[1].']('.SafeUrl::sanitize(Escaper::unescapeHtml($m[2])).')',
+            $output,
+        ) ?? $output;
     }
 
     /**
@@ -280,121 +239,4 @@ class AgentRenderer
         return $data;
     }
 
-    /**
-     * Minimal markdown inline -> HTML for authored template text.
-     * Data values were already escaped by TextRenderer.
-     */
-    public static function inlineHtml(string $text): string
-    {
-        $text = preg_replace_callback(
-            '/(*UCP)(?<!\\\\)\\[((?:\\\\.|[^\\]])+)\\]\\(((?:[^()\\s]|\\([^)]*\\))*)\\)/u',
-            static fn (array $m): string => '<a href="'
-                .Escaper::html(SafeUrl::sanitize(Escaper::unescapeHtml($m[2])))
-                .'">'.$m[1].'</a>',
-            $text,
-        ) ?? $text;
-        $text = preg_replace('/(?<!\\\\)\\*\\*([^*]+)\\*\\*/u', '<strong>$1</strong>', $text) ?? $text;
-        $text = preg_replace('/(?<!\\\\)`([^`]+)`/u', '<code>$1</code>', $text) ?? $text;
-        // Unescape markdown punctuation that was escaped for agent markdown safety.
-        $text = str_replace(
-            ['\\`', '\\[', '\\]', '\\|', '\\*', '\\~', '\\\\'],
-            ['`', '[', ']', '|', '*', '~', '\\'],
-            $text,
-        );
-
-        return $text;
-    }
-
-    /** @return list<string> HTML blocks */
-    public static function textToHtml(string $rendered): array
-    {
-        $blocks = [];
-        $lines = explode("\n", $rendered);
-        $i = 0;
-        $count = count($lines);
-        while ($i < $count) {
-            $line = $lines[$i];
-            if (trim($line) === '') {
-                $i++;
-
-                continue;
-            }
-            if (preg_match('/^(#{1,6})\s+(.*)$/u', $line, $m)) {
-                $level = strlen($m[1]);
-                $blocks[] = "<h{$level}>".self::inlineHtml($m[2])."</h{$level}>";
-                $i++;
-
-                continue;
-            }
-            if (str_starts_with(ltrim($line), '- ')) {
-                $items = [];
-                while ($i < $count && str_starts_with(ltrim($lines[$i]), '- ')) {
-                    $items[] = '  <li>'.self::inlineHtml(substr(ltrim($lines[$i]), 2)).'</li>';
-                    $i++;
-                }
-                $blocks[] = "<ul>\n".implode("\n", $items)."\n</ul>";
-
-                continue;
-            }
-            if (str_starts_with(ltrim($line), '|')) {
-                $rows = [];
-                while ($i < $count && str_starts_with(ltrim($lines[$i]), '|')) {
-                    $rows[] = trim($lines[$i]);
-                    $i++;
-                }
-                $blocks[] = self::tableHtml($rows);
-
-                continue;
-            }
-            $para = [$line];
-            $i++;
-            while ($i < $count && trim($lines[$i]) !== ''
-                && ! preg_match('/^#{1,6}\s/u', $lines[$i])
-                && ! str_starts_with(ltrim($lines[$i]), '- ')
-                && ! str_starts_with(ltrim($lines[$i]), '|')) {
-                $para[] = $lines[$i];
-                $i++;
-            }
-            $blocks[] = '<p>'.implode("<br>\n", array_map(self::inlineHtml(...), $para)).'</p>';
-        }
-
-        return $blocks;
-    }
-
-    /** @param list<string> $rows */
-    private static function tableHtml(array $rows): string
-    {
-        $cells = static function (string $row): array {
-            $row = trim($row);
-            $row = str_starts_with($row, '|') ? substr($row, 1) : $row;
-            $row = str_ends_with($row, '|') && ! str_ends_with($row, '\\|')
-                ? substr($row, 0, -1)
-                : $row;
-
-            return array_map(
-                static fn (string $c): string => trim($c),
-                preg_split('/(?<!\\\\)\|/', $row) ?: [],
-            );
-        };
-        $out = ['<table>'];
-        $body = $rows;
-        if (count($rows) >= 2 && preg_match('/^[|\s:\-]+$/', $rows[1])) {
-            $out[] = '  <thead><tr>'.implode('', array_map(
-                static fn (string $c): string => '<th>'.self::inlineHtml($c).'</th>',
-                $cells($rows[0]),
-            )).'</tr></thead>';
-            $body = array_slice($rows, 2);
-        }
-        $out[] = '  <tbody>';
-        foreach ($body as $row) {
-            $out[] = '    <tr>'.implode('', array_map(
-                static fn (string $c): string => '<td>'.self::inlineHtml($c).'</td>',
-                $cells($row),
-            )).'</tr>';
-        }
-        $out[] = '  </tbody>';
-        $out[] = '</table>';
-
-        return implode("\n", $out);
-    }
 }

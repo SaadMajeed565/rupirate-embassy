@@ -64,7 +64,6 @@ class TextRenderer
         $line = $options['line'] ?? null;
         $filename = $options['filename'] ?? null;
         $escapeValues = $options['escape_values'] ?? $options['escapeValues'] ?? true;
-        $format = $options['format'] ?? null;
         // Syntax linting is separate from missing-data strictness so
         // tooling (embassy:validate) can check syntax without data.
         $strictSyntax = $options['strict_syntax'] ?? $strict;
@@ -129,7 +128,7 @@ class TextRenderer
                     $out ??= Compat::stringify($value, $path, $curLine, $filename);
                     if ($escapeValues && ! $raw) {
                         $out = Escaper::escapeValue($out);
-                        // Prevent user-controlled values from creating markdown/HTML block
+                        // Prevent user-controlled values from creating markdown block
                         // structure when a placeholder is rendered at line start.
                         if (($pre ?? '') === '' && $out !== '') {
                             if (preg_match('/^\s*(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s|~~~|```|---+\s*$|\*\*\*+\s*$|___+\s*$|=+\s*$)/u', $out) === 1) {

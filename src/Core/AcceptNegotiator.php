@@ -11,11 +11,6 @@ final class AcceptNegotiator
 {
     private function __construct() {}
 
-    public static function acceptsMarkdown(?string $accept): bool
-    {
-        return self::quality($accept, 'text/markdown') > 0;
-    }
-
     public static function prefersMarkdown(?string $accept): bool
     {
         $md = self::quality($accept, 'text/markdown');

@@ -7,8 +7,7 @@ namespace Rupirate\Embassy\Core;
 /**
  * Submit responses (reference render_submit_response, v0.3).
  *
- * A request carrying _embassy_token gets an agent response — markdown
- * iff Accept includes text/markdown with q > 0, otherwise HTML — and
+ * A request carrying _embassy_token gets a markdown agent response and
  * never a redirect. Every response containing a token or private data
  * sends Cache-Control: private, no-store and Vary: Accept, Cookie.
  *
@@ -23,11 +22,11 @@ namespace Rupirate\Embassy\Core;
  * the untrusted-data notice. Never echoed: password, file,
  * _embassy_token, _token, OTP/code, card fields, secrets — plus any
  * field defined type: password|file. Array/multi-value previous input
- * is comma-joined. HTML refills fields; password/file never refilled.
+ * is comma-joined. Validation failures render the form with a fresh
+ * token; password/file are never refilled.
  *
  * Options (snake_case; camelCase aliases accepted):
  *   outcome        string  required
- *   accept         ?string Accept header
  *   flash          ?string success message
  *   location       ?string success next-step URL
  *   check_url      ?string reused check-result URL
@@ -65,7 +64,6 @@ final class SubmitResponseRenderer
     public static function render(array $opts): array
     {
         $outcome = $opts['outcome'] ?? null;
-        $accept = $opts['accept'] ?? null;
         $flash = $opts['flash'] ?? null;
         $location = $opts['location'] ?? null;
         $checkUrl = $opts['check_url'] ?? $opts['checkUrl'] ?? null;
@@ -96,18 +94,12 @@ final class SubmitResponseRenderer
             );
         }
 
-        $fmt = AcceptNegotiator::acceptsMarkdown($accept !== null ? (string) $accept : null)
-            ? 'markdown' : 'html';
-        $contentType = $fmt === 'markdown'
-            ? 'text/markdown; charset=utf-8'
-            : 'text/html; charset=utf-8';
         $headers = [
             'Cache-Control' => 'private, no-store',
             'Vary' => 'Accept, Cookie',
-            'Content-Type' => $contentType,
+            'Content-Type' => 'text/markdown; charset=utf-8',
         ];
         $prev = self::previousInput(is_array($previousInput) ? $previousInput : null, $form);
-        $noticeHtml = '<p data-embassy-notice="untrusted-data">'.Nyml::UNTRUSTED_NOTICE.'</p>';
 
         if ($outcome === 'success' || $outcome === 'redirected') {
             $status = $outcome === 'redirected' ? 202 : 200;
@@ -118,17 +110,9 @@ final class SubmitResponseRenderer
             if ($location) {
                 $headers['Location'] = (string) $location;
             }
-            if ($fmt === 'markdown') {
-                $body = Nyml::UNTRUSTED_NOTICE."\n\nStatus: {$statusLabel}\n\n".Escaper::escapeValue($message)."\n";
-                if ($location) {
-                    $body .= "\nNext: [Continue](".SafeUrl::sanitize($location).")\n";
-                }
-            } else {
-                $body = $noticeHtml."\n<p data-embassy-status=\"{$statusLabel}\">".Escaper::html($message)."</p>\n";
-                if ($location) {
-                    $body .= '<p>Next: <a href="'.Escaper::html(SafeUrl::sanitize($location))
-                        .'">Continue</a></p>'."\n";
-                }
+            $body = Nyml::UNTRUSTED_NOTICE."\n\nStatus: {$statusLabel}\n\n".Escaper::escapeValue($message)."\n";
+            if ($location) {
+                $body .= "\nNext: [Continue](".SafeUrl::sanitize($location).")\n";
             }
         } elseif ($outcome === 'validation') {
             $status = 422;
@@ -142,60 +126,37 @@ final class SubmitResponseRenderer
                     $errItems[] = [(string) $field, Compat::pyStr($messages)];
                 }
             }
-            if ($fmt === 'markdown') {
-                $lines = [Nyml::UNTRUSTED_NOTICE, '', '## Submission failed', ''];
-                foreach ($errItems as [$field, $message]) {
-                    $lines[] = '- '.Escaper::escapeValue($field).': '.Escaper::escapeValue($message);
-                }
-                if ($prev !== []) {
-                    $lines[] = '';
-                    $lines[] = 'Previous input:';
-                    foreach ($prev as $key => $value) {
-                        $lines[] = '- '.Escaper::escapeValue((string) $key)
-                            .': '.Escaper::escapeValue($value);
-                    }
-                }
-                if ($form !== null && $freshToken) {
-                    $lines[] = '';
-                    $lines[] = FormRenderer::markdown(
-                        $form,
-                        (string) $freshToken,
-                        $baseUrl !== null ? (string) $baseUrl : null,
-                    );
-                }
-                $body = implode("\n", $lines)."\n";
-            } else {
-                $lines = [$noticeHtml, '<h2>Submission failed</h2>', '<ul>'];
-                foreach ($errItems as [$field, $message]) {
-                    $lines[] = '  <li>'.Escaper::html($field).': '.Escaper::html($message).'</li>';
-                }
-                $lines[] = '</ul>';
-                if ($form !== null && $freshToken) {
-                    $lines[] = FormRenderer::html($form, (string) $freshToken, $prev);
-                }
-                $body = implode("\n", $lines)."\n";
+            $lines = [Nyml::UNTRUSTED_NOTICE, '', '## Submission failed', ''];
+            foreach ($errItems as [$field, $message]) {
+                $lines[] = '- '.Escaper::escapeValue($field).': '.Escaper::escapeValue($message);
             }
+            if ($prev !== []) {
+                $lines[] = '';
+                $lines[] = 'Previous input:';
+                foreach ($prev as $key => $value) {
+                    $lines[] = '- '.Escaper::escapeValue((string) $key)
+                        .': '.Escaper::escapeValue($value);
+                }
+            }
+            if ($form !== null && $freshToken) {
+                $lines[] = '';
+                $lines[] = FormRenderer::markdown(
+                    $form,
+                    (string) $freshToken,
+                    $baseUrl !== null ? (string) $baseUrl : null,
+                );
+            }
+            $body = implode("\n", $lines)."\n";
         } elseif ($outcome === 'invalid') {
             $status = 403;
             $message = 'This form link is invalid or has expired. Reload the page and try again.';
-            $body = $fmt === 'markdown'
-                ? $message."\n"
-                : '<p>'.Escaper::html($message)."</p>\n";
+            $body = $message."\n";
         } elseif ($outcome === 'reused') {
             $status = 409;
             $message = 'This form was already submitted. Check the result before trying again.';
-            if ($fmt === 'markdown') {
-                $body = $message."\n";
-                if ($checkUrl) {
-                    $body .= "\nCheck the result: [View result](".SafeUrl::sanitize($checkUrl).")\n";
-                }
-            } else {
-                $body = '<p>'.Escaper::html($message)."</p>\n";
-                if ($checkUrl) {
-                    $body .= '<p>Check the result: <a href="'
-                        .Escaper::html(SafeUrl::sanitize($checkUrl))
-                        .'">View result</a></p>'."\n";
-                }
+            $body = $message."\n";
+            if ($checkUrl) {
+                $body .= "\nCheck the result: [View result](".SafeUrl::sanitize($checkUrl).")\n";
             }
             if ($checkUrl) {
                 $headers['Location'] = (string) $checkUrl;
@@ -206,7 +167,7 @@ final class SubmitResponseRenderer
 
         return [
             'status' => $status,
-            'content_type' => $contentType,
+            'content_type' => 'text/markdown; charset=utf-8',
             'body' => $body,
             'headers' => $headers,
         ];
@@ -214,8 +175,8 @@ final class SubmitResponseRenderer
 
     /**
      * Filter + stringify previous input for echoing. Denylisted fields
-     * are never echoed. Values are returned raw; callers escape per
-     * format.
+     * are never echoed. Values are returned raw; the caller escapes them
+     * for markdown.
      *
      * @param  array<string, mixed>|null  $previous
      * @param  array<string, mixed>|null  $form  resolved form

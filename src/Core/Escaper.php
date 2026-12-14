@@ -6,7 +6,7 @@ namespace Rupirate\Embassy\Core;
 
 /**
  * Default escaping for interpolated data values: a value must never spoof
- * UI structure (heading, form, link, table) in either agent output.
+ * UI structure (heading, form, link, table) in agent output.
  */
 final class Escaper
 {

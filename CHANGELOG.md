@@ -6,7 +6,7 @@
 - Laravel 10 support (`illuminate/* ^10.0`, Testbench `^8.0`, PHPUnit `^10.5`) and CI coverage across Laravel 10-13.
 
 ### Fixed
-- Ambiguous agent submit redirects (no explicit success flash/errors) now return HTTP 202 with `Status: received_unconfirmed` / `data-embassy-status="received_unconfirmed"` instead of looking like a confirmed 200 success.
+- Ambiguous agent submit redirects (no explicit success flash/errors) now return HTTP 202 with `Status: received_unconfirmed` instead of looking like a confirmed 200 success.
 - Missing placeholder data in `when`/`unless` now fails in strict mode (same as other placeholders) instead of silently hiding/showing blocks.
 - `ActionToken::verify()` with `claim => true` but no claim store now returns `false` instead of throwing.
 - CSRF wrapper now respects framework static `neverVerify` via late static binding; minor `.md` route-detection cleanup.
@@ -14,7 +14,8 @@
 
 ### Changed
 - Previous-input echo for validation responses is emitted only when a resolved form schema is available (safe field allowlist); unresolved-form 422s no longer echo request input.
-- Agent/AI-user-agent requests now receive markdown (`text/markdown`) instead of HTML; `.md` and `Accept: text/markdown` behavior unchanged.
+- Agent/AI-user-agent requests now receive markdown (`text/markdown`) only. HTML agent rendering and HTML submit responses were removed; `.md` and `Accept: text/markdown` behavior is unchanged.
+- Removed leftover HTML-path helpers: unused `AcceptNegotiator::acceptsMarkdown()`, the `PlaceholderEngine` alias, and the HTML token fallback in the testing helper.
 
 ## 0.5.0 — 2026-12-12
 

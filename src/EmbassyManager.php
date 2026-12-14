@@ -33,7 +33,7 @@ use Rupirate\Embassy\Exceptions\EmbassyConfigException;
 /**
  * One NYML definition serves human pages and AI agents from the same controller data.
  *
- * Formats are selected per request: agent markdown/html, JSON (API/SPA), or a human
+ * Formats are selected per request: agent markdown, JSON (API/SPA), or a human
  * HTML adapter (Inertia, Blade, Livewire view, callback). Detection chooses format only
  * — never authorization.
  */

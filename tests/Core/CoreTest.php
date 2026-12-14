@@ -370,14 +370,9 @@ class CoreTest extends TestCase
         $this->assertStringContainsString('URL: https://example.test/customers/42/payments', $md);
         $this->assertStringContainsString('Token field: '.Nyml::TOKEN_FIELD, $md);
         $this->assertLessThan(strpos($md, '## Record payment'), strpos($md, '## Invoices'));
-
-        $html = $this->agentRenderer()->renderHtml($tree->get('show'), $data);
-        $this->assertStringContainsString('<h1>Customer: Ahmed</h1>', $html);
-        $this->assertStringContainsString('<form method="POST" action="/customers/42/payments">', $html);
-        $this->assertStringContainsString('name="'.Nyml::TOKEN_FIELD.'"', $html);
-        $this->assertStringContainsString('<option value="cash">Cash</option>', $html);
+        $this->assertStringContainsString('Token field: '.Nyml::TOKEN_FIELD, $md);
+        $this->assertStringContainsString('options: cash=Cash, bank=Bank', $md);
         $this->assertStringNotContainsString('CSRF'.'_TOKEN', $md);
-        $this->assertStringNotContainsString('CSRF'.'_TOKEN', $html);
     }
 
     public function test_empty_each_line(): void
@@ -450,8 +445,6 @@ class CoreTest extends TestCase
         $tree = $this->exampleTree();
         $md = $this->agentRenderer()->renderMarkdown($tree->get('show'), $this->exampleData());
         $this->assertStringStartsWith('Note: interpolated values', $md);
-        $html = $this->agentRenderer()->renderHtml($tree->get('show'), $this->exampleData());
-        $this->assertStringContainsString('data-embassy-notice="untrusted-data"', $html);
         $mdOff = $this->agentRenderer(['mark_untrusted' => false])
             ->renderMarkdown($tree->get('show'), $this->exampleData());
         $this->assertStringStartsNotWith('Note:', $mdOff);
@@ -476,12 +469,9 @@ class CoreTest extends TestCase
             ."      method: POST\n      fields:\n        amount:\n          label: Amount\n"
             ."          type: number\n      submit: Pay\n";
         $tree = Parser::parse($src, 'x.nyml');
-        foreach (['renderHtml', 'renderMarkdown'] as $method) {
-            $out = $this->agentRenderer()->{$method}($tree->get('show'), $this->data());
-            $this->assertStringNotContainsString('<form', $out);
-            $this->assertStringNotContainsString('[Action]', $out);
-            $this->assertStringNotContainsString(Nyml::TOKEN_FIELD, $out);
-        }
+        $out = $this->agentRenderer()->renderMarkdown($tree->get('show'), $this->data());
+        $this->assertStringNotContainsString('[Action]', $out);
+        $this->assertStringNotContainsString(Nyml::TOKEN_FIELD, $out);
     }
 
     public function test_agent_form_requires_secret(): void
@@ -489,7 +479,7 @@ class CoreTest extends TestCase
         $tree = $this->exampleTree();
         $renderer = new AgentRenderer(['routes' => self::ROUTES, 'now' => self::NOW]);
         $this->assertNymlError(
-            fn () => $renderer->renderHtml($tree->get('show'), $this->exampleData()),
+            fn () => $renderer->renderMarkdown($tree->get('show'), $this->exampleData()),
             'secret is required',
         );
     }
@@ -554,11 +544,11 @@ class CoreTest extends TestCase
             ."      route: payments.store\n      params:\n        customer: :customer.id\n"
             ."      method: DELETE\n      submit: Delete\n";
         $tree = Parser::parse($src, 'x.nyml');
-        $html = $this->agentRenderer()->renderHtml($tree->get('show'), $this->data());
-        $this->assertStringContainsString('<form method="POST" action="/customers/42/payments">', $html);
-        $this->assertStringContainsString('<input type="hidden" name="_method" value="DELETE">', $html);
+        $md = $this->agentRenderer()->renderMarkdown($tree->get('show'), $this->data());
+        $this->assertStringContainsString('Method: DELETE', $md);
+        $this->assertStringContainsString('URL: https://example.test/customers/42/payments', $md);
         // The token still binds the real method.
-        preg_match('/name="_embassy_token" value="([^"]+)"/', $html, $m);
+        preg_match('/^Token: (\S+)$/m', $md, $m);
         $this->assertTrue(ActionToken::verify(
             $m[1],
             self::SECRET,
@@ -577,15 +567,15 @@ class CoreTest extends TestCase
         ));
     }
 
-    public function test_table_html_rendering(): void
+    public function test_table_markdown_rendering(): void
     {
         $src = "show:\n  rows: |\n    | Name | Amount |\n    | --- | --- |\n"
             ."    | :customer.name | :customer.balance\\|number |\n";
         $tree = Parser::parse($src, 'x.nyml');
-        $html = $this->agentRenderer(['mark_untrusted' => false])
-            ->renderHtml($tree->get('show'), $this->data());
-        $this->assertStringContainsString('<th>Name</th>', $html);
-        $this->assertStringContainsString('<td>Ahmed</td><td>1,500</td>', $html);
+        $md = $this->agentRenderer(['mark_untrusted' => false])
+            ->renderMarkdown($tree->get('show'), $this->data());
+        $this->assertStringContainsString('| Name | Amount |', $md);
+        $this->assertStringContainsString('| Ahmed | 1,500 |', $md);
     }
 
     // ------------------------------------------------------------ tokens
@@ -894,21 +884,12 @@ class CoreTest extends TestCase
         $this->assertStringContainsString('Payment recorded.', $resp['body']);
         $this->assertStringContainsString('Next: [Continue](/customers/42)', $resp['body']);
 
-        $htmlResp = SubmitResponseRenderer::render([
-            'outcome' => 'success',
-            'accept' => 'text/html',
-        ]);
-        $this->assertStringContainsString('data-embassy-status="ok"', $htmlResp['body']);
-        $this->assertStringContainsString('>Done.</p>', $htmlResp['body']); // default flash
-
-        $this->assertTrue(AcceptNegotiator::acceptsMarkdown('text/html, text/markdown;q=0.5'));
-        $this->assertFalse(AcceptNegotiator::acceptsMarkdown('text/markdown;q=0, text/html'));
-        $this->assertFalse(AcceptNegotiator::acceptsMarkdown('*/*'));
-        $this->assertFalse(AcceptNegotiator::acceptsMarkdown(null));
-        $this->assertTrue(AcceptNegotiator::acceptsMarkdown('Text/Markdown'));
+        $default = SubmitResponseRenderer::render(['outcome' => 'success']);
+        $this->assertSame('text/markdown; charset=utf-8', $default['content_type']);
+        $this->assertStringContainsString("Status: ok\n\nDone.", $default['body']);
     }
 
-    public function test_submit_validation_both_formats_and_denylist(): void
+    public function test_submit_validation_markdown_and_denylist(): void
     {
         [$form, $fresh] = $this->submitFormAndToken();
         $prev = [
@@ -942,23 +923,6 @@ class CoreTest extends TestCase
             $this->assertStringNotContainsString($leaked, $md['body']);
         }
         $this->assertStringContainsString("Token: {$fresh}", $md['body']);
-
-        $htmlResp = SubmitResponseRenderer::render([
-            'outcome' => 'validation',
-            'accept' => 'text/html',
-            'errors' => $errors,
-            'previous_input' => $prev,
-            'form' => $form,
-            'fresh_token' => $fresh,
-        ]);
-        $this->assertSame(422, $htmlResp['status']);
-        $this->assertStringContainsString(
-            '<li>amount: The amount field must be a number.</li>',
-            $htmlResp['body'],
-        );
-        $this->assertStringContainsString('value="abc"', $htmlResp['body']); // refilled
-        $this->assertStringContainsString('<option value="cash" selected>', $htmlResp['body']);
-        $this->assertStringNotContainsString('secret123', $htmlResp['body']);
     }
 
     public function test_submit_invalid_generic403_and_reused409_check_url(): void
@@ -1005,14 +969,12 @@ class CoreTest extends TestCase
             ['title', 'balance', 'help', 'payment.heading'],
             array_keys($props['strings']),
         );
-        foreach (['renderHtml', 'renderMarkdown'] as $method) {
-            $out = $this->agentRenderer()->{$method}($tree->get('show'), $data);
-            $this->assertStringContainsString('To record a payment, use the action below.', $out);
-            $this->assertStringNotContainsString('Click a row', $out);
-            // Agent help sits where agent_only: is in the file.
-            $this->assertLessThan(strpos($out, 'action below'), strpos($out, 'Balance due'));
-            $this->assertLessThan(strpos($out, 'Invoices'), strpos($out, 'action below'));
-        }
+        $out = $this->agentRenderer()->renderMarkdown($tree->get('show'), $data);
+        $this->assertStringContainsString('To record a payment, use the action below.', $out);
+        $this->assertStringNotContainsString('Click a row', $out);
+        // Agent help sits where agent_only: is in the file.
+        $this->assertLessThan(strpos($out, 'action below'), strpos($out, 'Balance due'));
+        $this->assertLessThan(strpos($out, 'Invoices'), strpos($out, 'action below'));
         // Key paths unchanged: human lookup finds human help through the block.
         $help = HumanProps::text($tree, 'show.help', $data);
         $this->assertStringStartsWith('Click a row', $help[0]['text']);
@@ -1120,14 +1082,10 @@ class CoreTest extends TestCase
         $tree = Parser::parse($this->audienceFormSource('human_only', ''), 'x.nyml');
         $props = HumanProps::build($tree->get('show'), $this->data(), ['routes' => self::ROUTES]);
         $this->assertArrayHasKey('payment', $props['forms']);
-        foreach (['renderHtml', 'renderMarkdown'] as $method) {
-            $out = $this->agentRenderer()->{$method}($tree->get('show'), $this->data());
-            $this->assertStringNotContainsString('<form', $out);
-            $this->assertStringNotContainsString('[Action]', $out);
-            $this->assertStringNotContainsString(Nyml::TOKEN_FIELD, $out);
-            $this->assertStringNotContainsString('## Pay', $out);
-            $this->assertStringNotContainsString('<h2>Pay</h2>', $out);
-        }
+        $out = $this->agentRenderer()->renderMarkdown($tree->get('show'), $this->data());
+        $this->assertStringNotContainsString('[Action]', $out);
+        $this->assertStringNotContainsString(Nyml::TOKEN_FIELD, $out);
+        $this->assertStringNotContainsString('## Pay', $out);
         // Form in agent_only: still needs agent: true; absent from human props.
         $tree = Parser::parse(
             $this->audienceFormSource('agent_only', "        agent: true\n"),
