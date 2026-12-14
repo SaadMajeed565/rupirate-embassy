@@ -46,9 +46,11 @@ final class HumanProps
         $strict = $options['strict'] ?? true;
         $filename = $options['filename'] ?? null;
 
-        AudienceValidator::validate($treeOrPage, $filename);
+        [$metaNode, $contentNode] = AgentRenderer::splitPage($treeOrPage);
+        AudienceValidator::validate($contentNode, $filename);
+        $data = AgentRenderer::withVars($contentNode, $data);
         $data = AgentRenderer::withVars($treeOrPage, $data);
-        if (! Condition::visible($treeOrPage, $data, $filename, $strict)) {
+        if (! Condition::visible($contentNode, $data, $filename, $strict)) {
             return ['strings' => [], 'lists' => [], 'forms' => []];
         }
 
@@ -64,6 +66,11 @@ final class HumanProps
             $node->line,
             $filename,
         );
+
+        $title = $metaNode?->get('title');
+        if ($title instanceof Node && $title->isLeaf() && (string) $title->value !== '') {
+            $strings['title'] = self::plainValue(ltrim((string) $title->value, "# "), $data, null, $strict, $title->line, $filename);
+        }
 
         $walk = static function (Node $node, string $prefix, ?string $owner) use (
             &$walk, &$strings, &$lists, &$forms, $plain, $data, $routes, $strict, $filename, $options
@@ -140,7 +147,7 @@ final class HumanProps
             }
         };
 
-        $walk($treeOrPage, '', null);
+        $walk($contentNode, '', null);
 
         return ['strings' => $strings, 'lists' => $lists, 'forms' => $forms];
     }

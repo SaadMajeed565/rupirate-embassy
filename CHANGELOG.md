@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- **Breaking:** NYML page shape is now `show.meta` + `show.page`. Move page title to `meta.title` and content under `page`. `meta.cache: true|false` controls HTTP cache header for safe agent pages (pages with agent forms stay non-cacheable).
+- Local `.md` preview is ASCII-framed for local `APP_ENV` only; NYML-rendered content stays unchanged.
+
 ### Added
 - `embassy:make` command to scaffold NYML pages, including optional agent form route/params/fields.
 - Laravel 10 support (`illuminate/* ^10.0`, Testbench `^8.0`, PHPUnit `^10.5`) and CI coverage across Laravel 10-13.

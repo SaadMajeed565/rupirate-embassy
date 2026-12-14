@@ -113,8 +113,9 @@ class GoldenTest extends TestCase
         $cfg = $this->config;
         $tree = Parser::parse($this->golden('customers.nyml'), 'customers.nyml');
         $page = $tree->get('show');
+        $content = $page->get('page') ?? $page;
         $form = FormResolver::resolve(
-            $page->get('payment')->get('form'),
+            $content->get('payment')->get('form'),
             $this->data,
             ['routes' => $cfg['routes']],
         );

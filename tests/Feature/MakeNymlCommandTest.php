@@ -77,7 +77,7 @@ class MakeNymlCommandTest extends TestCase
         $this->assertStringContainsString('required: true', $source);
         $this->assertStringContainsString('label: Cash or bank', $source);
 
-        $form = Parser::parse($source)->get('show')?->get('payment')?->get('form');
+        $form = Parser::parse($source)->get('show')?->get('page')?->get('payment')?->get('form');
         $this->assertNotNull($form);
         $this->assertSame('payments.store', $form->childValue('route'));
         $this->assertSame('POST', $form->childValue('method'));

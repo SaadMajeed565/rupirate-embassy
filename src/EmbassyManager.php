@@ -119,9 +119,17 @@ class EmbassyManager
             $body = MarkdownPreview::format($body);
         }
 
+        $cacheControl = 'private, no-store';
+        [$metaNode, $contentNode] = AgentRenderer::splitPage($pageNode);
+        $cache = $metaNode?->childValue('cache');
+        $cacheEnabled = is_string($cache) && in_array(strtolower($cache), ['true', '1', 'yes', 'on'], true);
+        if ($cacheEnabled && ! $this->pageHasAgentForm($contentNode)) {
+            $cacheControl = 'private, max-age=60';
+        }
+
         return new Response($body, 200, [
             'Content-Type' => 'text/markdown; charset=utf-8',
-            'Cache-Control' => 'private, no-store',
+            'Cache-Control' => $cacheControl,
             'Vary' => 'User-Agent, Accept, Cookie',
         ]);
     }
@@ -467,6 +475,7 @@ class EmbassyManager
                 if (! $pageNode instanceof Node || ! $pageNode->isBlock()) {
                     continue;
                 }
+                $this->assertPageShape($pageNode, basename($path));
                 $this->validatePageNode($pageNode, basename($path));
                 $validated[] = ['key' => $fileKey.'.'.$nodeKey, 'file' => $path];
             }
@@ -477,6 +486,7 @@ class EmbassyManager
 
     private function validatePageNode(Node $pageNode, string $filename): void
     {
+        [, $contentNode] = AgentRenderer::splitPage($pageNode);
         // Placeholder syntax + condition syntax, without needing data.
         $walk = function (Node $node) use (&$walk, $filename): void {
             foreach ($node->children as $key => $child) {
@@ -500,7 +510,7 @@ class EmbassyManager
                 }
             }
         };
-        $walk($pageNode);
+        $walk($contentNode);
 
         // Every form: route exists, params match the route, method/ttl valid.
         $forms = function (Node $node) use (&$forms, $filename): void {
@@ -564,7 +574,7 @@ class EmbassyManager
                 }
             }
         };
-        $forms($pageNode);
+        $forms($contentNode);
     }
 
     /** @return array{0: Node, 1: string} page node + filename */
@@ -595,6 +605,7 @@ class EmbassyManager
                 "NYML page node '{$nodeKey}:' not found in {$path}"
             );
         }
+        $this->assertPageShape($pageNode, basename($path));
 
         return [$pageNode, basename($path)];
     }
@@ -672,6 +683,27 @@ class EmbassyManager
 
     private function findFormNode(Node $node, string $owner): ?Node
     {
+        [, $content] = AgentRenderer::splitPage($node);
+        foreach ($content->children as $key => $child) {
+            if (! $child instanceof Node) {
+                continue;
+            }
+            if ($key === $owner && isset($child->children['form'])) {
+                return $child->children['form'];
+            }
+            if (in_array($key, ['human_only', 'agent_only'], true)) {
+                $found = $this->findFormNodeIn($child, $owner);
+                if ($found) {
+                    return $found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function findFormNodeIn(Node $node, string $owner): ?Node
+    {
         foreach ($node->children as $key => $child) {
             if (! $child instanceof Node) {
                 continue;
@@ -680,7 +712,7 @@ class EmbassyManager
                 return $child->children['form'];
             }
             if (in_array($key, ['human_only', 'agent_only'], true)) {
-                $found = $this->findFormNode($child, $owner);
+                $found = $this->findFormNodeIn($child, $owner);
                 if ($found) {
                     return $found;
                 }
@@ -688,6 +720,49 @@ class EmbassyManager
         }
 
         return null;
+    }
+
+    private function pageHasAgentForm(Node $node): bool
+    {
+        foreach ($node->children as $key => $child) {
+            if (! $child instanceof Node || $child->isLeaf()) {
+                continue;
+            }
+            if ($key === 'form') {
+                $agent = $child->childValue('agent');
+                if (is_string($agent) && strtolower($agent) === 'true') {
+                    return true;
+                }
+            }
+            if ($this->pageHasAgentForm($child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function assertPageShape(Node $pageNode, string $filename): void
+    {
+        $meta = $pageNode->get('meta');
+        $page = $pageNode->get('page');
+        if (! $meta instanceof Node || ! $meta->isBlock() || ! $page instanceof Node || ! $page->isBlock()) {
+            throw new EmbassyConfigException(
+                "NYML page must contain 'meta:' and 'page:' blocks in {$filename}."
+            );
+        }
+        $title = $meta->childValue('title');
+        if (! is_string($title) || trim($title) === '') {
+            throw new EmbassyConfigException("NYML meta.title is required in {$filename}.");
+        }
+        foreach (array_keys($meta->children) as $key) {
+            if (! in_array($key, ['title', 'cache'], true)) {
+                throw new EmbassyConfigException("Unknown meta key '{$key}' in {$filename}.");
+            }
+        }
+        $cache = $meta->childValue('cache');
+        if ($cache !== null && ! in_array(strtolower($cache), ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off'], true)) {
+            throw new EmbassyConfigException("meta.cache must be boolean in {$filename}.");
+        }
     }
 
     public function canonicalBaseUrl(): ?string

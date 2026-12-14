@@ -84,36 +84,39 @@ Create `resources/embassy/customers.nyml`:
 
 ```nyml
 show:
-  title: # Customer: :customer.name
-  balance: Balance due: Rs :customer.balance|number
+  meta:
+    title: Customer: :customer.name
+    cache: false
+  page:
+    balance: Balance due: Rs :customer.balance|number
 
-  details:
-    heading: ## Details
-    note: |
-      This is a multiline block.
-      Line breaks are preserved.
+    details:
+      heading: ## Details
+      note: |
+        This is a multiline block.
+        Line breaks are preserved.
 
-  payment:
-    heading: ## Record payment
-    form:
-      agent: true
-      route: customers.payments.store
-      params:
-        customer: :customer.id
-      method: POST
-      ttl: 300
-      fields:
-        amount:
-          label: Amount
-          type: number
-          required: true
-        method:
-          label: Method
-          type: select
-          options:
-            cash: Cash
-            bank: Bank
-      submit: Record payment
+    payment:
+      heading: ## Record payment
+      form:
+        agent: true
+        route: customers.payments.store
+        params:
+          customer: :customer.id
+        method: POST
+        ttl: 300
+        fields:
+          amount:
+            label: Amount
+            type: number
+            required: true
+          method:
+            label: Method
+            type: select
+            options:
+              cash: Cash
+              bank: Bank
+        submit: Record payment
 ```
 
 Or scaffold a starter file and edit the TODOs:

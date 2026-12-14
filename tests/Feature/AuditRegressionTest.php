@@ -204,7 +204,7 @@ class AuditRegressionTest extends TestCase
     {
         $dir = sys_get_temp_dir().'/embassy-raw-'.uniqid();
         mkdir($dir, 0755, true);
-        file_put_contents($dir.'/pages.nyml', "show:\n  note: :html|raw\n");
+        file_put_contents($dir.'/pages.nyml', "show:\n  meta:\n    title: T\n  page:\n    note: :html|raw\n");
         config()->set('embassy.path', $dir);
 
         try {
@@ -226,10 +226,10 @@ class AuditRegressionTest extends TestCase
     {
         $dir = sys_get_temp_dir().'/embassy-validate-'.uniqid();
         mkdir($dir.'/admin', 0777, true);
-        file_put_contents($dir.'/admin/pages.nyml', "show:\n  title: # Hi :name\n");
+        file_put_contents($dir.'/admin/pages.nyml', "show:\n  meta:\n    title: Hi :name\n  page:\n    note: hi\n");
         file_put_contents($dir.'/broken.nyml',
-            "show:\n  title: Hi\n  payment:\n    form:\n      agent: true\n"
-            ."      route: no.such.route\n      fields:\n        amount:\n          label: Amount\n      submit: Go\n");
+            "show:\n  meta:\n    title: Hi\n  page:\n    payment:\n      form:\n        agent: true\n"
+            ."        route: no.such.route\n        fields:\n          amount:\n            label: Amount\n        submit: Go\n");
         config()->set('embassy.path', $dir);
 
         $code = Artisan::call('embassy:validate');
@@ -253,15 +253,15 @@ class AuditRegressionTest extends TestCase
         mkdir($dir, 0777, true);
         $write = function (string $params) use ($dir): void {
             file_put_contents($dir.'/pages.nyml',
-                "show:\n  title: Hi\n  payment:\n    form:\n      agent: true\n"
-                ."      route: payments.store\n".$params
-                ."      fields:\n        amount:\n          label: Amount\n      submit: Go\n");
+                "show:\n  meta:\n    title: Hi\n  page:\n    payment:\n      form:\n        agent: true\n"
+                ."        route: payments.store\n".$params
+                ."        fields:\n          amount:\n            label: Amount\n        submit: Go\n");
         };
         config()->set('embassy.path', $dir);
 
         // Declared param is a placeholder; validation has no controller
         // data, so this must not false-positive as a missing parameter.
-        $write("      params:\n        customer: :customer.id\n");
+        $write("        params:\n          customer: :customer.id\n");
         $this->assertSame(0, Artisan::call('embassy:validate'), Artisan::output());
 
         // Omitting a required route param still fails.
@@ -270,7 +270,7 @@ class AuditRegressionTest extends TestCase
         $this->assertStringContainsString("needs param 'customer'", Artisan::output());
 
         // An unknown extra param still fails.
-        $write("      params:\n        customer: :customer.id\n        bogus: :bogus.id\n");
+        $write("        params:\n          customer: :customer.id\n          bogus: :bogus.id\n");
         $this->assertSame(1, Artisan::call('embassy:validate'));
         $this->assertStringContainsString('unknown params', Artisan::output());
     }
@@ -283,21 +283,21 @@ class AuditRegressionTest extends TestCase
 
         $write = function (string $field) use ($dir): void {
             file_put_contents($dir.'/pages.nyml',
-                "show:\n  title: Hi\n  pick:\n    form:\n      agent: true\n"
-                ."      route: payments.store\n      params:\n        customer: :customer.id\n"
-                ."      fields:\n        product_id:\n".$field."      submit: Add\n");
+                "show:\n  meta:\n    title: Hi\n  page:\n    pick:\n      form:\n        agent: true\n"
+                ."        route: payments.store\n        params:\n          customer: :customer.id\n"
+                ."        fields:\n          product_id:\n".$field."        submit: Add\n");
         };
 
         // The general loop inside options: validates without data.
-        $write("          label: Product\n          type: select\n"
-            ."          options:\n            each: :products\n            value: :id\n"
-            ."            label: :name (Rs :price|number)\n");
+        $write("            label: Product\n            type: select\n"
+            ."            options:\n              each: :products\n              value: :id\n"
+            ."              label: :name (Rs :price|number)\n");
         $this->assertSame(0, Artisan::call('embassy:validate'), Artisan::output());
 
         // Removed pre-release keys are unknown field keys now.
         $removed = 'options'.'_from';
-        $write("          label: Product\n          type: select\n"
-            ."          {$removed}: :products\n");
+        $write("            label: Product\n            type: select\n"
+            ."            {$removed}: :products\n");
         $this->assertSame(1, Artisan::call('embassy:validate'));
         $this->assertStringContainsString('unknown field key', Artisan::output());
     }
@@ -307,11 +307,12 @@ class AuditRegressionTest extends TestCase
         $dir = sys_get_temp_dir().'/embassy-include-'.uniqid();
         mkdir($dir, 0777, true);
         file_put_contents($dir.'/pages.nyml',
-            "show:\n  note: |\n    include: not-a-real-file\n    literal text\n");
+            "show:\n  meta:\n    title: T\n  page:\n    note: |\n      include: not-a-real-file\n      literal text\n");
         config()->set('embassy.path', $dir);
 
         [$node] = app(EmbassyManager::class)->loadPageNode('pages.show');
-        $this->assertStringContainsString('include: not-a-real-file', (string) $node->childValue('note'));
+        $content = $node->get('page') ?? $node;
+        $this->assertStringContainsString('include: not-a-real-file', (string) $content->childValue('note'));
     }
 
     public function test_page_key_cannot_traverse_to_sibling_directory(): void

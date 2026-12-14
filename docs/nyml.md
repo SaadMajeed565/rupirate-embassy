@@ -8,29 +8,48 @@ This document covers the NYML language only: syntax, grammar, and features.
 
 ```nyml
 show:
-  title: # Customer: :customer.name
-  balance: Balance due: Rs :customer.balance|number
+  meta:
+    title: Customer: :customer.name
+    cache: false
+  page:
+    balance: Balance due: Rs :customer.balance|number
 
-  invoices:
-    heading: ## Invoices
-    each: - #:number — Rs :amount|number (:status|upper)
-    empty: - No invoices yet.
+    invoices:
+      heading: ## Invoices
+      each: - #:number — Rs :amount|number (:status|upper)
+      empty: - No invoices yet.
 
-  payment:
-    heading: ## Record payment
-    form:
-      agent: true
-      route: customers.payments.store
-      params:
-        customer: :customer.id
-      method: POST
-      fields:
-        amount:
-          label: Amount
-          type: number
-          required: true
-      submit: Record payment
+    payment:
+      heading: ## Record payment
+      form:
+        agent: true
+        route: customers.payments.store
+        params:
+          customer: :customer.id
+        method: POST
+        fields:
+          amount:
+            label: Amount
+            type: number
+            required: true
+        submit: Record payment
 ```
+
+## Page shape
+
+Each page node has `meta` and `page`:
+
+```nyml
+show:
+  meta:
+    title: Customer: :customer.name
+    cache: false
+  page:
+    balance: Balance due: Rs :customer.balance|number
+```
+
+- `meta.title` is required (rendered as the page heading).
+- `meta.cache` is optional (`true`/`false`, default `false`). It only affects safe HTTP caching; pages with agent forms stay non-cacheable.
 
 ## Grammar basics
 

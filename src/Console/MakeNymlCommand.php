@@ -171,37 +171,40 @@ class MakeNymlCommand extends Command
     {
         $lines = [
             $node.':',
-            '  title: # TODO: page title',
-            '  summary: TODO: page summary',
+            '  meta:',
+            '    title: TODO: page title',
+            '    cache: false',
+            '  page:',
+            '    summary: TODO: page summary',
         ];
 
         if ($form !== null) {
-            $lines[] = '  '.$form['owner'].':';
-            $lines[] = '    heading: ## TODO: action heading';
-            $lines[] = '    form:';
-            $lines[] = '      agent: true';
-            $lines[] = '      route: '.$form['route'];
+            $lines[] = '    '.$form['owner'].':';
+            $lines[] = '      heading: ## TODO: action heading';
+            $lines[] = '      form:';
+            $lines[] = '        agent: true';
+            $lines[] = '        route: '.$form['route'];
             if ($form['params'] !== []) {
-                $lines[] = '      params:';
+                $lines[] = '        params:';
                 foreach ($form['params'] as $name => $value) {
-                    $lines[] = '        '.$name.': '.$value;
+                    $lines[] = '          '.$name.': '.$value;
                 }
             }
-            $lines[] = '      method: '.$form['method'];
-            $lines[] = '      fields:';
+            $lines[] = '        method: '.$form['method'];
+            $lines[] = '        fields:';
             if ($form['fields'] === []) {
-                $lines[] = '        // TODO: add fields as name, label, type, required';
+                $lines[] = '          // TODO: add fields as name, label, type, required';
             } else {
                 foreach ($form['fields'] as $name => $field) {
-                    $lines[] = '        '.$name.':';
-                    $lines[] = '          label: '.$field['label'];
-                    $lines[] = '          type: '.$field['type'];
+                    $lines[] = '          '.$name.':';
+                    $lines[] = '            label: '.$field['label'];
+                    $lines[] = '            type: '.$field['type'];
                     if ($field['required']) {
-                        $lines[] = '          required: true';
+                        $lines[] = '            required: true';
                     }
                 }
             }
-            $lines[] = '      submit: Submit';
+            $lines[] = '        submit: Submit';
         }
 
         return implode("\n", $lines)."\n";

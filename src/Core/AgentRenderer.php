@@ -58,9 +58,11 @@ class AgentRenderer
         $markUntrusted = $opts['mark_untrusted'] ?? $opts['markUntrusted'] ?? true;
         $tokenTtl = $opts['token_ttl'] ?? $opts['tokenTtl'] ?? null;
 
-        AudienceValidator::validate($pageNode, $filename);
+        [$metaNode, $contentNode] = self::splitPage($pageNode);
+        AudienceValidator::validate($contentNode, $filename);
+        $data = self::withVars($contentNode, $data);
         $data = self::withVars($pageNode, $data);
-        if (! Condition::visible($pageNode, $data, $filename, $strict)) {
+        if (! Condition::visible($contentNode, $data, $filename, $strict)) {
             $notice = $markUntrusted ? Nyml::UNTRUSTED_NOTICE : null;
 
             return ($notice !== null ? $notice."\n" : "\n");
@@ -202,7 +204,11 @@ class AgentRenderer
             }
         };
 
-        $walk($pageNode);
+        $title = $metaNode?->get('title');
+        if ($title instanceof Node && $title->isLeaf() && (string) $title->value !== '') {
+            $emitText('# '.ltrim((string) $title->value, "# "), $title->line);
+        }
+        $walk($contentNode);
 
         if ($markUntrusted) {
             array_unshift($blocks, Nyml::UNTRUSTED_NOTICE);
@@ -237,6 +243,21 @@ class AgentRenderer
         }
 
         return $data;
+    }
+
+    /** @return array{0:?Node,1:Node} meta + content node */
+    public static function splitPage(Node $pageNode): array
+    {
+        $meta = $pageNode->get('meta');
+        $page = $pageNode->get('page');
+        if (($meta instanceof Node && $meta->isBlock()) || ($page instanceof Node && $page->isBlock())) {
+            return [
+                $meta instanceof Node && $meta->isBlock() ? $meta : null,
+                $page instanceof Node && $page->isBlock() ? $page : Node::block($pageNode->line),
+            ];
+        }
+
+        return [null, $pageNode];
     }
 
 }

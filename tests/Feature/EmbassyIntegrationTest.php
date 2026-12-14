@@ -367,8 +367,8 @@ class EmbassyIntegrationTest extends TestCase
     {
         $dir = sys_get_temp_dir().'/embassy-test-'.uniqid();
         mkdir($dir, 0777, true);
-        file_put_contents($dir.'/_part.nyml', "  note: Hello :name\n");
-        file_put_contents($dir.'/pages.nyml', "show:\n  vars:\n    name: World\n  include: _part\n");
+        file_put_contents($dir.'/_part.nyml', "    note: Hello :name\n");
+        file_put_contents($dir.'/pages.nyml', "show:\n  meta:\n    title: T\n  page:\n    vars:\n      name: World\n    include: _part\n");
 
         config()->set('embassy.path', $dir);
 
