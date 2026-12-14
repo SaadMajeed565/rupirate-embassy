@@ -140,59 +140,96 @@ class EmbassyServiceProvider extends ServiceProvider
         // silently leave agent submits failing CSRF (419).
         // Static except() with a Closure is not usable: the framework
         // trims exclusion entries as strings.
-        $bases = [];
+        $frameworkBases = [];
         if (class_exists(PreventRequestForgery::class)) {
-            $bases[] = PreventRequestForgery::class;
+            $frameworkBases[] = PreventRequestForgery::class;
         }
         if (class_exists(ValidateCsrfToken::class)) {
-            $bases[] = ValidateCsrfToken::class;
+            $frameworkBases[] = ValidateCsrfToken::class;
         }
-        if (class_exists(VerifyCsrfToken::class)
-            && ! in_array(VerifyCsrfToken::class, $bases, true)) {
-            $bases[] = VerifyCsrfToken::class;
+        if (class_exists(VerifyCsrfToken::class)) {
+            $frameworkBases[] = VerifyCsrfToken::class;
+        }
+
+        $bases = $frameworkBases;
+        if (method_exists($this->app['router'], 'getMiddlewareGroups')) {
+            foreach ($this->app['router']->getMiddlewareGroups() as $group) {
+                if (! is_array($group)) {
+                    continue;
+                }
+                foreach ($group as $middleware) {
+                    if (! is_string($middleware) || ! class_exists($middleware)) {
+                        continue;
+                    }
+                    foreach ($frameworkBases as $frameworkBase) {
+                        if (is_a($middleware, $frameworkBase, true) && ! in_array($middleware, $bases, true)) {
+                            $bases[] = $middleware;
+                        }
+                    }
+                }
+            }
+        }
+
+        $wrap = function ($middleware, $app) use ($callback, $frameworkBases) {
+            if (isset($middleware->embassyCsrfExemption)) {
+                return $middleware;
+            }
+
+            $extends = null;
+            foreach ($frameworkBases as $frameworkBase) {
+                if (is_a($middleware, $frameworkBase, true)) {
+                    $extends = $frameworkBase;
+                    break;
+                }
+            }
+            if ($extends === null) {
+                return $middleware;
+            }
+
+            // One anonymous subclass per base class; behaviour is
+            // shared through the EmbassyCsrfExemption trait.
+            return match ($extends) {
+                PreventRequestForgery::class => new class($app, $app['encrypter'], $callback, $middleware) extends PreventRequestForgery
+                {
+                    use EmbassyCsrfExemption;
+
+                    public function __construct($app, $encrypter, $callback, $inner)
+                    {
+                        $this->embassyInit($app, $encrypter, $callback, $inner);
+                    }
+                },
+                ValidateCsrfToken::class => new class($app, $app['encrypter'], $callback, $middleware) extends ValidateCsrfToken
+                {
+                    use EmbassyCsrfExemption;
+
+                    public function __construct($app, $encrypter, $callback, $inner)
+                    {
+                        $this->embassyInit($app, $encrypter, $callback, $inner);
+                    }
+                },
+                default => new class($app, $app['encrypter'], $callback, $middleware) extends VerifyCsrfToken
+                {
+                    use EmbassyCsrfExemption;
+
+                    public function __construct($app, $encrypter, $callback, $inner)
+                    {
+                        $this->embassyInit($app, $encrypter, $callback, $inner);
+                    }
+                },
+            };
+        };
+
+        foreach ($frameworkBases as $base) {
+            $this->app->afterResolving($base, function ($resolved, $app) use ($wrap, $base): void {
+                $wrapped = $wrap($resolved, $app);
+                if ($wrapped !== $resolved) {
+                    $app->instance($base, $wrapped);
+                    $app->instance(get_class($resolved), $wrapped);
+                }
+            });
         }
 
         foreach ($bases as $base) {
-            $wrap = function ($middleware, $app) use ($callback, $base) {
-                if (isset($middleware->embassyCsrfExemption)) {
-                    return $middleware;
-                }
-
-                // One anonymous subclass per base class; behaviour is
-                // shared through the EmbassyCsrfExemption trait.
-                $wrapper = match ($base) {
-                    PreventRequestForgery::class => new class($app, $app['encrypter'], $callback, $middleware) extends PreventRequestForgery
-                    {
-                        use EmbassyCsrfExemption;
-
-                        public function __construct($app, $encrypter, $callback, $inner)
-                        {
-                            $this->embassyInit($app, $encrypter, $callback, $inner);
-                        }
-                    },
-                    ValidateCsrfToken::class => new class($app, $app['encrypter'], $callback, $middleware) extends ValidateCsrfToken
-                    {
-                        use EmbassyCsrfExemption;
-
-                        public function __construct($app, $encrypter, $callback, $inner)
-                        {
-                            $this->embassyInit($app, $encrypter, $callback, $inner);
-                        }
-                    },
-                    default => new class($app, $app['encrypter'], $callback, $middleware) extends VerifyCsrfToken
-                    {
-                        use EmbassyCsrfExemption;
-
-                        public function __construct($app, $encrypter, $callback, $inner)
-                        {
-                            $this->embassyInit($app, $encrypter, $callback, $inner);
-                        }
-                    },
-                };
-
-                return $wrapper;
-            };
-
             $this->app->extend($base, $wrap);
 
             if ($this->app->resolved($base)) {
