@@ -329,7 +329,7 @@ This recursively validates every `.nyml` file under `embassy.path` (includes exp
 
 - [ ] Set a stable `EMBASSY_SECRET` (or stable `APP_KEY`).
 - [ ] Use a shared atomic claim store in production: `redis` / `memcached` / `database` / `dynamodb` (database store needs the cache table migrated).
-- [ ] Set `EMBASSY_BASE_URL` if markdown action URLs must use a canonical host regardless of the request `Host` header; configure trusted proxies either way.
+- [ ] Set a canonical `APP_URL` or `EMBASSY_BASE_URL` for absolute markdown action URLs; if both are unset, URLs remain relative.
 - [ ] Put `auth`/`can` and throttling before `embassy.token`.
 - [ ] Keep real side-effect idempotency in your controller (tokens reduce replay, not business duplicates).
 - [ ] Run with HTTPS.

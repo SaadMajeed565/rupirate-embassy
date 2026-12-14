@@ -197,7 +197,8 @@ final class SubmitResponseRenderer
             if ($name !== '') {
                 $allowed[strtolower($name)] = true;
             }
-            if (in_array($field['type'] ?? null, ['password', 'file'], true)) {
+            $type = strtolower(trim((string) ($field['type'] ?? '')));
+            if (in_array($type, ['password', 'file'], true)) {
                 $deniedFields[] = strtolower($name);
             }
         }

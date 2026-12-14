@@ -176,13 +176,15 @@ class AuditRegressionTest extends TestCase
         ], $cookies)->assertStatus(409);
     }
 
-    public function test_markdown_action_url_uses_request_host_by_default(): void
+    public function test_markdown_action_url_uses_configured_host_not_request_host(): void
     {
         config()->set('embassy.base_url', null);
+        config()->set('app.url', 'https://canonical.example');
         $response = $this->withHeaders(['Accept' => 'text/markdown'])
-            ->get('http://127.0.0.1:8123/customers/42');
+            ->get('http://attacker.example/customers/42');
         $response->assertOk();
-        $response->assertSee('URL: http://127.0.0.1:8123/customers/42/payments', false);
+        $response->assertSee('URL: https://canonical.example/customers/42/payments', false);
+        $response->assertDontSee('attacker.example', false);
     }
 
     public function test_negotiate_facade_alias_still_works(): void

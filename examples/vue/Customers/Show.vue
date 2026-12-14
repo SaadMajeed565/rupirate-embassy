@@ -1,11 +1,8 @@
 <script setup>
 import { useForm } from '@inertiajs/vue3'
 
-// `embassy` = server-resolved NYML payload (strings/lists/forms), present
-// when the controller returns Embassy::page(...). With the middleware-first
-// flow (Embassy::provide + Inertia::render) there is no embassy prop and
-// the component renders the raw props directly.
-// Raw controller data arrives alongside it (customer, invoices).
+// `embassy` = server-resolved NYML payload (strings/lists/forms) from
+// Embassy::page(...). Raw controller data arrives alongside it.
 // NYML strings are plain text, or link segments [{text}, {text, href}].
 // Render with {{ }} — never v-html.
 const props = defineProps({

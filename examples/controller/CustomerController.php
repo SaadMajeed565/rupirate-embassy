@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use Illuminate\Http\Request;
-use Inertia\Inertia;
 use Rupirate\Embassy;
 
 class CustomerController extends Controller
@@ -21,9 +20,7 @@ class CustomerController extends Controller
                 ->get(['number', 'amount', 'status']),
         ];
 
-        Embassy::provide($data); // used by embassy.page for agent/JSON negotiation
-
-        return Inertia::render('Customers/Show', $data);
+        return Embassy::page('customers.show', $data);
         // Human  -> normal Inertia response
         // AI UA  -> agent markdown with a signed-token action
         // .md / Accept: text/markdown -> same agent markdown + [Action] block

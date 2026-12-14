@@ -119,11 +119,9 @@ return [
     // Supported: inertia, blade, livewire, html. Env sets one default only.
     'default_human' => env('EMBASSY_HUMAN_ADAPTER', 'inertia'),
 
-    // Base URL for absolute URLs in the markdown action block.
-    // null = the current request's scheme + host (so local serving on
-    // any port emits correct action URLs). Set EMBASSY_BASE_URL in
-    // production when a canonical host must be used regardless of the
-    // request Host header (and configure trusted proxies).
+    // Base URL for absolute URLs in markdown action blocks. When null,
+    // app.url is used; if that is also unset, action URLs remain relative.
+    // Never derive this URL from the request Host header.
     'base_url' => env('EMBASSY_BASE_URL'),
 
     // URL offered on a 409 (token already used) so the agent can check the

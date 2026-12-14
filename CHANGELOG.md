@@ -44,7 +44,7 @@
 - Human-only forms no longer break agent rendering; agent form methods are validated; token `ttl` is bounded (1..86400).
 - `embassy:validate` recurses, expands includes, and checks placeholder/condition syntax and every form against the route table; `--manifest` no longer needs controller data.
 - `embassy:validate` no longer false-positives on forms whose route has parameters (`params: {table: :table.id}`); declared param names are still checked against the route (missing/extra params fail).
-- Markdown action URLs use the request host by default (`EMBASSY_BASE_URL` overrides); they no longer follow a stale `APP_URL`.
+- Markdown action URLs use `EMBASSY_BASE_URL` or the configured `APP_URL`; without either, they remain relative and never use the request `Host`.
 - Glued placeholders (`x:quantity`) are a strict-mode error with the fix in the message.
 - Previous-input echo denies sensitive names by pattern (`new_password`, `otp_code`, `credit_card`, ...) and never echoes nested structures.
 - NYML page keys are validated and definition/include paths cannot escape to a sibling directory; `include:` inside a multiline block is literal.

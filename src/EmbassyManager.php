@@ -103,7 +103,7 @@ class EmbassyManager
         $renderer = new AgentRenderer([
             'secret' => $this->secret(),
             'routes' => $this->routeResolver(),
-            'base_url' => $this->baseUrl($request),
+            'base_url' => $this->canonicalBaseUrl(),
             'strict' => $this->strict(),
             'mark_untrusted' => (bool) $this->config->get('embassy.mark_untrusted', true),
             'token_ttl' => null,
@@ -693,10 +693,14 @@ class EmbassyManager
         return null;
     }
 
-    private function baseUrl(Request $request): ?string
+    public function canonicalBaseUrl(): ?string
     {
-        return $this->config->get('embassy.base_url')
-            ?: $request->getSchemeAndHttpHost();
+        $baseUrl = $this->config->get('embassy.base_url')
+            ?: $this->config->get('app.url');
+
+        return is_string($baseUrl) && trim($baseUrl) !== ''
+            ? rtrim($baseUrl, '/')
+            : null;
     }
 
     /** Models/collections/paginators/Arrayable -> plain arrays for the core. */

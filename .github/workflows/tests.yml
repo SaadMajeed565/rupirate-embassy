@@ -37,13 +37,14 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
 
-      - name: Configure Composer audit
-        run: composer config --global audit.block-insecure false
-
       - name: Install dependencies
         run: |
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
-          composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction --no-progress
+          composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction --no-progress --no-blocking
+
+      - name: Audit dependencies
+        if: matrix.dependency-version == 'prefer-stable'
+        run: composer audit
 
       - name: Run tests
         run: vendor/bin/phpunit
