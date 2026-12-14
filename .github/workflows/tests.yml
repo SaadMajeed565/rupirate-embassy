@@ -43,7 +43,7 @@ jobs:
           composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction --no-progress --no-blocking
 
       - name: Audit dependencies
-        if: matrix.dependency-version == 'prefer-stable'
+        if: matrix.dependency-version == 'prefer-stable' && matrix.php == '8.4' && matrix.laravel == '13.*'
         run: composer audit
 
       - name: Run tests
