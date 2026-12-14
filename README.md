@@ -20,7 +20,7 @@ See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
 |---|---|
 | Normal browser | Your normal controller response |
 | AI user-agent (`ChatGPT-User`, `Claude-User`, etc.) | Agent markdown from your `.nyml` |
-| `Accept: text/markdown` or `/page.md` | Agent markdown |
+| `Accept: text/markdown` (or `/page.md` in local) | Agent markdown |
 | `Accept: application/json` (json channel configured) | JSON |
 
 > Visitor detection only chooses format. It never authorizes data/actions. Your normal `authorize()`, auth middleware, validation, and policies still protect the request.
@@ -41,15 +41,15 @@ php artisan vendor:publish --tag=embassy-config
 Set `.env`:
 
 ```env
-EMBASSY_SECRET=put-a-long-random-secret-here
+APP_KEY=base64:...              # token signing is derived from this
 EMBASSY_HUMAN_ADAPTER=inertia   # inertia | blade | livewire | html
-EMBASSY_CLAIM_STORE=redis       # production: redis | memcached | database | dynamodb
-# EMBASSY_BASE_URL=https://app.test   # optional canonical host for markdown action URLs
+CACHE_STORE=redis               # production: redis | memcached | database | dynamodb
+# APP_URL=https://app.test      # canonical host for markdown action URLs
 ```
 
 Notes:
-- `EMBASSY_SECRET` should be stable and 32+ characters. If missing, a secret is derived from `APP_KEY`.
-- In production, the claim store must be shared/atomic (`redis`, `memcached`, `database`, `dynamodb`). Any other driver (`file`, `array`, `session`, `apc`, ...) is a config error and throws. A verified custom atomic driver can be allowlisted via `embassy.claim_store_trusted_drivers`.
+- No extra secret is needed: action-token signing is derived from `APP_KEY` with domain separation. Keep `APP_KEY` stable (rotating it invalidates outstanding short-lived tokens).
+- Token claims use Laravel's default cache store (`CACHE_STORE`). In production it must be shared/atomic (`redis`, `memcached`, `database`, `dynamodb`). Any other driver (`file`, `array`, `session`, `apc`, ...) is a config error and throws. A verified custom atomic driver can be allowlisted via `embassy.claim_store_trusted_drivers`.
 
 ## 2. Add `.md` middleware
 
@@ -73,6 +73,10 @@ protected $middleware = [
 ```
 
 This lets `/customers/42.md` resolve to the same route as `/customers/42`.
+
+The `.md` suffix is a local convenience and only runs when Laravel's `APP_ENV` is `local`. Everywhere else (including production) a `.md` URL returns `404` unless an explicit `*.md` route exists; `Accept: text/markdown` and AI user-agent requests are unaffected.
+
+The local `.md` response prepends an ASCII `RUPIRATE EMBASSY` banner and frames NYML section headings; the NYML-rendered content stays unchanged. The canonical agent markdown is unchanged.
 
 ## 3. Create a NYML file
 
@@ -205,7 +209,7 @@ Agent markdown (use a cookie jar — see step 7; add your auth cookie/session if
 
 ```bash
 curl -c /tmp/jar.txt -H "Accept: text/markdown" https://app.test/customers/42
-curl -c /tmp/jar.txt https://app.test/customers/42.md
+curl -c /tmp/jar.txt https://app.test/customers/42.md   # local env only
 curl -c /tmp/jar.txt -A "ChatGPT-User" https://app.test/customers/42
 ```
 
@@ -327,9 +331,9 @@ This recursively validates every `.nyml` file under `embassy.path` (includes exp
 
 ## Production checklist
 
-- [ ] Set a stable `EMBASSY_SECRET` (or stable `APP_KEY`).
-- [ ] Use a shared atomic claim store in production: `redis` / `memcached` / `database` / `dynamodb` (database store needs the cache table migrated).
-- [ ] Set a canonical `APP_URL` or `EMBASSY_BASE_URL` for absolute markdown action URLs; if both are unset, URLs remain relative.
+- [ ] Keep a stable `APP_KEY` (Embassy derives its token-signing key from it).
+- [ ] Set `CACHE_STORE` to a shared atomic store in production: `redis` / `memcached` / `database` / `dynamodb` (database store needs the cache table migrated).
+- [ ] Set a canonical `APP_URL` for absolute markdown action URLs; if unset, URLs remain relative.
 - [ ] Put `auth`/`can` and throttling before `embassy.token`.
 - [ ] Keep real side-effect idempotency in your controller (tokens reduce replay, not business duplicates).
 - [ ] Run with HTTPS.
@@ -340,7 +344,9 @@ This recursively validates every `.nyml` file under `embassy.path` (includes exp
 - Never expose secrets/tokens in NYML or rendered output.
 - Only pass data the current user is allowed to see.
 - Agent/user content is untrusted; Embassy escapes output, but your app policies/validation still own authorization.
+- Action-token signing is derived from `APP_KEY`; keep it strong and stable.
 - Agent form methods must be `POST`/`PUT`/`PATCH`/`DELETE` and token `ttl` is capped at 86400 seconds.
+- `|raw` disables value escaping; use it only with trusted data (`embassy:validate` warns when it is used).
 - The CSRF exemption applies only to a body `_embassy_token` on a route that actually runs `embassy.token` middleware.
 - See [SECURITY.md](SECURITY.md) for reporting.
 

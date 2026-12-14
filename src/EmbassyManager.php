@@ -25,6 +25,7 @@ use Rupirate\Embassy\Core\AgentRenderer;
 use Rupirate\Embassy\Core\ClaimStore;
 use Rupirate\Embassy\Core\FormResolver;
 use Rupirate\Embassy\Core\HumanProps;
+use Rupirate\Embassy\Core\MarkdownPreview;
 use Rupirate\Embassy\Core\Node;
 use Rupirate\Embassy\Core\NymlError;
 use Rupirate\Embassy\Core\Parser;
@@ -113,7 +114,12 @@ class EmbassyManager
             'filename' => $filename,
         ]);
 
-        return new Response($renderer->renderMarkdown($pageNode, $normalized), 200, [
+        $body = $renderer->renderMarkdown($pageNode, $normalized);
+        if ($request->attributes->get('embassy_md_preview') === true) {
+            $body = MarkdownPreview::format($body);
+        }
+
+        return new Response($body, 200, [
             'Content-Type' => 'text/markdown; charset=utf-8',
             'Cache-Control' => 'private, no-store',
             'Vary' => 'User-Agent, Accept, Cookie',
@@ -268,13 +274,13 @@ class EmbassyManager
             ->implode('/');
     }
 
+    /**
+     * Action-token signing key. Derived from APP_KEY with domain
+     * separation, so no extra environment variable is needed and the
+     * key is never reused for another protocol.
+     */
     public function secret(): ?string
     {
-        $secret = $this->config->get('embassy.secret');
-        if (is_string($secret) && $secret !== '') {
-            return $secret;
-        }
-
         $appKey = $this->config->get('app.key');
         if (is_string($appKey) && $appKey !== '') {
             return hash_hmac('sha256', 'rupirate-embassy:action-token', $appKey);
@@ -285,18 +291,12 @@ class EmbassyManager
 
     public function strict(): bool
     {
-        $strict = $this->config->get('embassy.strict');
-        if ($strict !== null) {
-            return filter_var($strict, FILTER_VALIDATE_BOOLEAN);
-        }
-
         return ! $this->app->environment('production');
     }
 
     public function claimStore(): ClaimStore
     {
-        $store = $this->config->get('embassy.claim_store')
-            ?: $this->config->get('cache.default');
+        $store = $this->config->get('cache.default');
 
         $driver = $this->config->get('cache.stores.'.$store.'.driver');
         $trusted = $this->config->get('embassy.claim_store_trusted_drivers', []);
@@ -308,8 +308,8 @@ class EmbassyManager
                 'embassy claim store must be a shared atomic cache store '
                 .'(redis, memcached, database or dynamodb) in production; '
                 .'driver '.var_export($driver, true).' cannot claim '
-                .'one-time tokens safely. Set EMBASSY_CLAIM_STORE to a '
-                .'shared store, or allowlist a custom atomic driver via '
+                .'one-time tokens safely. Set CACHE_STORE to a shared '
+                .'store, or allowlist a custom atomic driver via '
                 .'embassy.claim_store_trusted_drivers.'
             );
         }
@@ -386,7 +386,7 @@ class EmbassyManager
         $secret = $this->secret();
         if (! $secret) {
             throw new EmbassyConfigException(
-                'embassy secret is not configured (set EMBASSY_SECRET or APP_KEY).'
+                'APP_KEY is not configured; Embassy derives its token secret from APP_KEY.'
             );
         }
 
@@ -409,10 +409,7 @@ class EmbassyManager
 
     public function userId(Request $request): mixed
     {
-        $guard = $this->config->get('embassy.guard');
-
-        return $request->user(is_string($guard) && $guard !== '' ? $guard : null)
-            ?->getAuthIdentifier();
+        return $request->user()?->getAuthIdentifier();
     }
 
     public function sessionId(Request $request): ?string
@@ -695,8 +692,7 @@ class EmbassyManager
 
     public function canonicalBaseUrl(): ?string
     {
-        $baseUrl = $this->config->get('embassy.base_url')
-            ?: $this->config->get('app.url');
+        $baseUrl = $this->config->get('app.url');
 
         return is_string($baseUrl) && trim($baseUrl) !== ''
             ? rtrim($baseUrl, '/')

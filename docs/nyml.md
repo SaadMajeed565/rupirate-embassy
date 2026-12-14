@@ -170,6 +170,7 @@ Available formatters:
 | `raw` | `:html\|raw` | Skip value escaping (trusted content only) |
 
 Notes:
+- **`|raw` disables value escaping.** Use it only for trusted, developer-authored or already-sanitized values. Applying it to user-supplied data lets that data create live links, HTML entities, or Markdown structure in agent output. `php artisan embassy:validate` warns when a file uses `|raw`.
 - Unknown formatter names are errors.
 - Formatter arguments go in parentheses and must not contain `:`.
 - In NYML, formatter pipes are written as `|` (for example `:amount|number`).

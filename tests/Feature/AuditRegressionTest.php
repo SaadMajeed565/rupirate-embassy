@@ -32,7 +32,6 @@ class AuditRegressionTest extends TestCase
     {
         $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
         $app['config']->set('embassy.path', __DIR__.'/../fixtures/embassy');
-        $app['config']->set('embassy.secret', 'test-secret-long-enough');
         $app['config']->set('cache.default', 'array');
         $app['config']->set('session.driver', 'array');
     }
@@ -99,21 +98,22 @@ class AuditRegressionTest extends TestCase
     public function test_token_must_bind_all_route_parameters(): void
     {
         $this->actingUser();
+        $secret = app(EmbassyManager::class)->secret();
         $subset = ActionToken::issue(
-            'test-secret-long-enough', 'payments.refund', ['customer' => '42'], 'POST', ['user_id' => 7]
+            $secret, 'payments.refund', ['customer' => '42'], 'POST', ['user_id' => 7]
         );
         $this->post('/customers/42/payments/999/refund', ['_embassy_token' => $subset])
             ->assertStatus(403);
 
         $extra = ActionToken::issue(
-            'test-secret-long-enough', 'payments.refund',
+            $secret, 'payments.refund',
             ['customer' => '42', 'payment' => '1', 'extra' => ''], 'POST', ['user_id' => 7]
         );
         $this->post('/customers/42/payments/1/refund', ['_embassy_token' => $extra])
             ->assertStatus(403);
 
         $exact = ActionToken::issue(
-            'test-secret-long-enough', 'payments.refund',
+            $secret, 'payments.refund',
             ['customer' => '42', 'payment' => '1'], 'POST', ['user_id' => 7]
         );
         $this->post('/customers/42/payments/1/refund', ['_embassy_token' => $exact])
@@ -125,7 +125,7 @@ class AuditRegressionTest extends TestCase
         $this->app['env'] = 'production';
         foreach (['file', 'array', 'null', 'session', 'apc', 'storage', 'failover', 'octane', 'custom'] as $driver) {
             config()->set('cache.stores.probe', ['driver' => $driver]);
-            config()->set('embassy.claim_store', 'probe');
+            config()->set('cache.default', 'probe');
             try {
                 app(EmbassyManager::class)->claimStore();
                 $this->fail("driver {$driver} should be rejected in production");
@@ -178,13 +178,43 @@ class AuditRegressionTest extends TestCase
 
     public function test_markdown_action_url_uses_configured_host_not_request_host(): void
     {
-        config()->set('embassy.base_url', null);
         config()->set('app.url', 'https://canonical.example');
         $response = $this->withHeaders(['Accept' => 'text/markdown'])
             ->get('http://attacker.example/customers/42');
         $response->assertOk();
         $response->assertSee('URL: https://canonical.example/customers/42/payments', false);
         $response->assertDontSee('attacker.example', false);
+    }
+
+    public function test_secret_is_derived_from_app_key(): void
+    {
+        $this->assertSame(
+            hash_hmac('sha256', 'rupirate-embassy:action-token', (string) config('app.key')),
+            app(EmbassyManager::class)->secret(),
+        );
+    }
+
+    public function test_secret_is_null_without_app_key(): void
+    {
+        config()->set('app.key', null);
+        $this->assertNull(app(EmbassyManager::class)->secret());
+    }
+
+    public function test_validate_warns_on_raw_formatter(): void
+    {
+        $dir = sys_get_temp_dir().'/embassy-raw-'.uniqid();
+        mkdir($dir, 0755, true);
+        file_put_contents($dir.'/pages.nyml', "show:\n  note: :html|raw\n");
+        config()->set('embassy.path', $dir);
+
+        try {
+            $code = Artisan::call('embassy:validate');
+            $this->assertSame(0, $code);
+            $this->assertStringContainsString('uses |raw', Artisan::output());
+        } finally {
+            @unlink($dir.'/pages.nyml');
+            @rmdir($dir);
+        }
     }
 
     public function test_negotiate_facade_alias_still_works(): void

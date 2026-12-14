@@ -86,13 +86,18 @@ class TextRenderer
 
             $rendered = preg_replace_callback(
                 $pattern,
-                static function (array $m) use ($scopes, $data, $item, $strict, $curLine, $filename, $escapeValues): string {
-                    if (($m['escape'] ?? null) !== null && $m['escape'] !== '') {
+                static function (array $m) use ($scopes, $data, $item, $strict, $curLine, $filename, $escapeValues, $textLine): string {
+                    // PREG_OFFSET_CAPTURE makes every matched group a
+                    // [value, offset] pair (unmatched groups are null).
+                    $group = static fn (mixed $g): ?string => is_array($g) ? (string) $g[0] : $g;
+                    $escape = $group($m['escape'] ?? null);
+                    if ($escape !== null && $escape !== '') {
                         return ':';
                     }
-                    $pre = $m['pre'] ?? '';
-                    $path = $m['name'];
-                    $formatters = Formatters::parseChain($m['formatters'] ?? '', $path, $curLine, $filename);
+                    $pre = $group($m['pre'] ?? null) ?? '';
+                    $path = (string) $group($m['name'] ?? null);
+                    $formatters = Formatters::parseChain($group($m['formatters'] ?? null) ?? '', $path, $curLine, $filename);
+                    $matchOffset = is_array($m[0] ?? null) ? (int) $m[0][1] : 0;
                     $hasDefault = false;
                     foreach ($formatters as [$fname]) {
                         if ($fname === 'default') {
@@ -129,8 +134,13 @@ class TextRenderer
                     if ($escapeValues && ! $raw) {
                         $out = Escaper::escapeValue($out);
                         // Prevent user-controlled values from creating markdown block
-                        // structure when a placeholder is rendered at line start.
-                        if (($pre ?? '') === '' && $out !== '') {
+                        // structure when a placeholder is rendered at the start of a
+                        // line, whether or not the template left leading whitespace
+                        // before it (CommonMark allows up to 3 leading spaces for
+                        // headings, lists, and thematic breaks).
+                        $beforeValue = substr($textLine, 0, $matchOffset + strlen($pre));
+                        $atLineStart = trim($beforeValue) === '';
+                        if ($atLineStart && $out !== '') {
                             if (preg_match('/^\s*(#{1,6}\s|[-*+]\s|>\s?|\||\d+\.\s|~~~|```|---+\s*$|\*\*\*+\s*$|___+\s*$|=+\s*$)/u', $out) === 1) {
                                 $out = "\u{200B}".$out;
                             }
@@ -142,7 +152,7 @@ class TextRenderer
                 $textLine,
                 -1,
                 $count,
-                PREG_UNMATCHED_AS_NULL,
+                PREG_UNMATCHED_AS_NULL | PREG_OFFSET_CAPTURE,
             );
 
             if ($rendered === null) {

@@ -61,7 +61,7 @@ class MakeNymlCommand extends Command
             $mode = 'Appended';
         } else {
             $dir = dirname($path);
-            if (! is_dir($dir) && ! @mkdir($dir, 0777, true) && ! is_dir($dir)) {
+            if (! is_dir($dir) && ! @mkdir($dir, 0755, true) && ! is_dir($dir)) {
                 $this->error("Could not create NYML directory: {$dir}");
 
                 return self::FAILURE;

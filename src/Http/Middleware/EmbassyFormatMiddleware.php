@@ -12,6 +12,11 @@ use Symfony\Component\HttpFoundation\Response;
  * Strips a `.md` suffix before routing, so /customers/42.md reaches the
  * same controller as /customers/42 and is answered as agent markdown.
  *
+ * The suffix is a development convenience and only runs in Laravel's
+ * `local` environment (`APP_ENV=local`). Everywhere else a `.md` URL is
+ * a 404 unless an explicit *.md route exists. `Accept: text/markdown`
+ * and AI user-agent negotiation are unaffected.
+ *
  * Register GLOBALLY and FIRST (before routing), in bootstrap/app.php:
  *
  *   ->withMiddleware(function (Middleware $middleware) {
@@ -30,20 +35,14 @@ class EmbassyFormatMiddleware
         // Only safe read methods: never rewrite routing for submits.
         if (in_array($request->getMethod(), ['GET', 'HEAD'], true)
             && str_ends_with($path, '.md')) {
-            $stripped = substr($path, 0, -3);
-            // Do not shadow an explicit *.md route.
-            $hasExplicitMdRoute = false;
-            try {
-                $router = app('router');
-                $original = Request::create('/'.$path, $request->getMethod());
-                $matched = $router->getRoutes()->match($original);
-                $routeUri = (string) $matched->uri();
-                $hasExplicitMdRoute = str_ends_with($routeUri, '.md');
-            } catch (\Throwable) {
-                $hasExplicitMdRoute = false;
-            }
+            $hasExplicitMdRoute = $this->hasExplicitMdRoute($request, $path);
 
             if (! $hasExplicitMdRoute) {
+                if (! app()->environment('local')) {
+                    abort(404);
+                }
+
+                $stripped = substr($path, 0, -3);
                 $server = $request->server->all();
                 $query = $request->getQueryString();
                 $server['REQUEST_URI'] = '/'.$stripped.($query ? '?'.$query : '');
@@ -70,6 +69,8 @@ class EmbassyFormatMiddleware
                     }
                 }
                 $request->attributes->set('embassy_format', 'agent_markdown');
+                // Local `.md` preview only: add a small ASCII frame; NYML content stays unchanged.
+                $request->attributes->set('embassy_md_preview', true);
             }
         }
 
@@ -88,5 +89,18 @@ class EmbassyFormatMiddleware
         }
 
         return $response;
+    }
+
+    private function hasExplicitMdRoute(Request $request, string $path): bool
+    {
+        try {
+            $router = app('router');
+            $original = Request::create('/'.$path, $request->getMethod());
+            $matched = $router->getRoutes()->match($original);
+
+            return str_ends_with((string) $matched->uri(), '.md');
+        } catch (\Throwable) {
+            return false;
+        }
     }
 }

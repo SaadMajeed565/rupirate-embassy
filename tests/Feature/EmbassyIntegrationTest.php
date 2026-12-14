@@ -33,8 +33,7 @@ class EmbassyIntegrationTest extends TestCase
     {
         $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
         $app['config']->set('embassy.path', __DIR__.'/../fixtures/embassy');
-        $app['config']->set('embassy.secret', 'test-secret');
-        $app['config']->set('embassy.base_url', 'https://example.test');
+        $app['config']->set('app.url', 'https://example.test');
         $app['config']->set('cache.default', 'array');
         $app['config']->set('session.driver', 'array');
         $app['config']->set('view.paths', [__DIR__.'/../fixtures/views']);
@@ -72,6 +71,9 @@ class EmbassyIntegrationTest extends TestCase
                     ->with('success', 'Payment recorded.');
             })->name('payments.store')
                 ->middleware('embassy.token:customers.show,payment');
+
+            Route::get('/files/readme.md', fn () => response('explicit markdown file'))
+                ->name('files.readme');
         });
     }
 
@@ -117,13 +119,45 @@ class EmbassyIntegrationTest extends TestCase
         $response->assertSee('Token field: _embassy_token', false);
     }
 
-    public function test_md_suffix_reaches_same_controller_as_markdown(): void
+    public function test_md_suffix_reaches_same_controller_as_markdown_in_local(): void
     {
+        $this->app['env'] = 'local';
+        $this->app['config']->set('app.env', 'local');
+
         $response = $this->get('/customers/42.md');
 
         $response->assertOk();
         $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
-        $response->assertSee('# Customer: Ahmed', false);
+        $response->assertSee('RUPIRATE EMBASSY', false);
+        $response->assertSee('┌─ Customer: Ahmed', false);
+        $response->assertSee('POST', false);
+        $response->assertSee('amount', false);
+        $response->assertSee('Token field', false);
+        $response->assertDontSee('[Action]', false);
+    }
+
+    public function test_md_suffix_is_not_available_outside_local(): void
+    {
+        // Testbench runs as "testing", i.e. not Laravel's local environment.
+        $this->get('/customers/42.md')->assertNotFound();
+    }
+
+    public function test_md_suffix_is_not_available_in_production(): void
+    {
+        $this->app['env'] = 'production';
+        $this->app['config']->set('app.env', 'production');
+
+        $this->get('/customers/42.md')->assertNotFound();
+    }
+
+    public function test_explicit_md_route_still_works_when_suffix_is_disabled(): void
+    {
+        $this->app['env'] = 'production';
+        $this->app['config']->set('app.env', 'production');
+
+        $this->get('/files/readme.md')
+            ->assertOk()
+            ->assertSee('explicit markdown file', false);
     }
 
     /** @return array{0:string,1:string,2:string} token + session cookie (cookie-keeping guest agent) */
@@ -216,7 +250,7 @@ class EmbassyIntegrationTest extends TestCase
     public function test_token_for_another_customer_is_rejected(): void
     {
         // Stateless token bound to customer 99, presented to customer 42.
-        $token = ActionToken::issue('test-secret', 'payments.store', ['customer' => '99'], 'POST');
+        $token = ActionToken::issue(app(EmbassyManager::class)->secret(), 'payments.store', ['customer' => '99'], 'POST');
 
         $response = $this->withHeaders(['Accept' => 'text/markdown'])
             ->post('/customers/42/payments', [

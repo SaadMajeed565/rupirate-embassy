@@ -43,8 +43,8 @@ class CacheClaimStore implements ClaimStore
                 'embassy claim store must be a shared atomic cache store '
                 .'(redis, memcached, database or dynamodb) in production; '
                 .'driver '.var_export($this->driver, true).' cannot claim '
-                .'one-time tokens safely. Set EMBASSY_CLAIM_STORE to a '
-                .'shared store, or allowlist a custom atomic driver via '
+                .'one-time tokens safely. Set CACHE_STORE to a shared '
+                .'store, or allowlist a custom atomic driver via '
                 .'embassy.claim_store_trusted_drivers.'
             );
         }

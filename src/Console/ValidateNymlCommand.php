@@ -20,6 +20,7 @@ class ValidateNymlCommand extends Command
         try {
             if (is_string($key) && $key !== '') {
                 $embassy->validateDefinitions($key);
+                $this->warnOnRawFormatters();
                 $this->info("OK: {$key}");
                 if ($this->option('manifest')) {
                     $this->line(json_encode(
@@ -38,11 +39,46 @@ class ValidateNymlCommand extends Command
             return self::FAILURE;
         }
 
+        $this->warnOnRawFormatters();
+
         foreach ($validated as $entry) {
             $this->line('OK: '.$entry['key']);
         }
         $this->info('Validated '.count($validated).' NYML page(s).');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Soft guard: |raw disables value escaping, so it is safe only for
+     * trusted (developer-authored or sanitized) values. Warn (do not
+     * fail) so authors notice before shipping.
+     */
+    private function warnOnRawFormatters(): void
+    {
+        $base = rtrim((string) config('embassy.path'), '/');
+        if ($base === '' || ! is_dir($base)) {
+            return;
+        }
+        $files = [];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterator as $file) {
+            if ($file->isFile() && str_ends_with($file->getFilename(), '.nyml')) {
+                $files[] = $file->getPathname();
+            }
+        }
+        sort($files);
+
+        foreach ($files as $path) {
+            $source = @file_get_contents($path);
+            if ($source !== false && preg_match('/(?<!\\\\)\|raw\b/', $source) === 1) {
+                $this->warn(
+                    "warning: {$path} uses |raw; it disables value escaping, "
+                    .'so only use it with trusted data.'
+                );
+            }
+        }
     }
 }

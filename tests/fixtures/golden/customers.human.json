@@ -1,0 +1,59 @@
+{
+  "strings": {
+    "title": "Customer: Ahmed",
+    "balance": "Balance due: Rs 1,500",
+    "help": [
+      {
+        "text": "Click a row to see the invoice. Read the "
+      },
+      {
+        "text": "refund policy",
+        "href": "/refunds"
+      },
+      {
+        "text": " before recording a payment."
+      }
+    ],
+    "payment.heading": "Record payment"
+  },
+  "lists": {
+    "invoices": {
+      "heading": "Invoices",
+      "items": [
+        "#1042 — Rs 1,500 (unpaid)"
+      ]
+    }
+  },
+  "forms": {
+    "payment": {
+      "url": "/customers/42/payments",
+      "method": "POST",
+      "fields": [
+        {
+          "name": "amount",
+          "label": "Amount",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "method",
+          "label": "Method",
+          "type": "select",
+          "required": false,
+          "options": [
+            {
+              "value": "cash",
+              "label": "Cash"
+            },
+            {
+              "value": "bank",
+              "label": "Bank"
+            }
+          ]
+        }
+      ],
+      "submit": "Record payment",
+      "agent": true
+    }
+  }
+}

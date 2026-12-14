@@ -19,6 +19,7 @@ use Rupirate\Embassy\Core\SubmitResponseRenderer;
  *
  * Golden directory lookup: $NYML_GOLDEN_DIR, then
  * <package>/../embassy-nyml/golden (the reference workspace layout),
+ * then <package>/tests/fixtures/golden (vendored regression fixtures),
  * then <package>/golden.
  */
 class GoldenTest extends TestCase
@@ -37,6 +38,7 @@ class GoldenTest extends TestCase
         $candidates = array_filter([
             getenv('NYML_GOLDEN_DIR') ?: null,
             $packageRoot . '/../embassy-nyml/golden',
+            $packageRoot . '/tests/fixtures/golden',
             $packageRoot . '/golden',
         ]);
         foreach ($candidates as $candidate) {

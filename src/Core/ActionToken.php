@@ -98,7 +98,9 @@ final class ActionToken
      * Boolean verify, mirroring the reference verify_action_token().
      * Options: now, clock, sub, user_id, session_id, plus claim (bool) +
      * claim_store (ClaimStore) + stage to also claim the jti (one-time
-     * use); a reused token then verifies false.
+     * use); a reused token then verifies false. A valid token at a
+     * pre-controller stage (auth/throttle) is still reported as verified
+     * but is deliberately not claimed, matching claim()'s "not_claimed".
      *
      * @param array<string, mixed> $params
      * @param array<string, mixed> $opts
@@ -111,7 +113,7 @@ final class ActionToken
                 return false;
             }
 
-            return self::claimInternal(
+            return in_array(self::claimInternal(
                 $token,
                 $secret,
                 $route,
@@ -119,7 +121,7 @@ final class ActionToken
                 $method,
                 $store,
                 $opts,
-            ) === 'ok';
+            ), ['ok', 'not_claimed'], true);
         }
 
         return self::decodeVerified($token, $secret, $route, $params, $method, $opts) !== null;

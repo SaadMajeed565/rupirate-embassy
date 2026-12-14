@@ -7,6 +7,7 @@ use Rupirate\Embassy\Core\AcceptNegotiator;
 use Rupirate\Embassy\Core\ActionToken;
 use Rupirate\Embassy\Core\AgentRenderer;
 use Rupirate\Embassy\Core\HumanProps;
+use Rupirate\Embassy\Core\InMemoryClaimStore;
 use Rupirate\Embassy\Core\NymlError;
 use Rupirate\Embassy\Core\Parser;
 use Rupirate\Embassy\Core\SubmitResponseRenderer;
@@ -43,6 +44,31 @@ class AuditRegressionTest extends TestCase
         $this->assertStringNotContainsString("\n- list item", $md);
         $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => '~~gone~~']);
         $this->assertStringContainsString('\\~\\~gone\\~\\~', $md);
+    }
+
+    public function test_data_value_cannot_start_block_after_template_leading_space(): void
+    {
+        foreach (['# PWN', '- item', '1. one', '---'] as $value) {
+            $tree = Parser::parse("show:\n  title:  :name\n");
+            $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => $value]);
+            $this->assertStringContainsString("\u{200B}", $md, "value {$value} should be neutralised");
+        }
+
+        // Mid-line values are not prefixed with a zero-width space.
+        $tree = Parser::parse("show:\n  title: Label: :name\n");
+        $md = $this->renderer()->renderMarkdown($tree->get('show'), ['name' => '# not-a-heading']);
+        $this->assertStringContainsString('Label: # not-a-heading', $md);
+    }
+
+    public function test_verify_with_claim_at_pre_controller_stage_does_not_claim_or_fail(): void
+    {
+        $store = new InMemoryClaimStore();
+        $token = ActionToken::issue('secret', 'r.store', [], 'POST', ['ttl' => 60]);
+        $opts = ['claim' => true, 'claim_store' => $store, 'stage' => 'auth'];
+
+        $this->assertTrue(ActionToken::verify($token, 'secret', 'r.store', [], 'POST', $opts));
+        $jti = ActionToken::decodeUnverified($token)['jti'];
+        $this->assertFalse($store->isClaimed($jti));
     }
 
     public function test_table_cell_pipe_in_value_does_not_split_column(): void

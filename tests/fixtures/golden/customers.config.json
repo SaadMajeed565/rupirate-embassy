@@ -1,0 +1,20 @@
+{
+  "secret": "golden-secret-0123456789abcdefghijklmnop",
+  "routes": {
+    "payments.store": "/customers/{customer}/payments"
+  },
+  "base_url": "https://example.test",
+  "now": 1765000000,
+  "user_id": 7,
+  "nonce": "MDEyMzQ1Njc4OWFiY2RlZg",
+  "fresh_nonce": "ZmVkY2JhOTg3NjU0MzIxMA",
+  "flash": "Payment recorded.",
+  "location": "/customers/42",
+  "errors": {
+    "amount": "The amount field is required."
+  },
+  "previous_input": {
+    "amount": "",
+    "method": "cash"
+  }
+}

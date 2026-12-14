@@ -88,7 +88,7 @@ class EmbassyServiceProvider extends ServiceProvider
             return;
         }
         $path = (string) $this->app['config']->get('embassy.llms.path', '/llms.txt');
-        if (! preg_match('#^/[A-Za-z0-9/_.-]*$#', $path)) {
+        if (! preg_match('#^/[A-Za-z0-9/_.-]*$#', $path) || preg_match('#(?:^|/)\.\.(?:/|$)#', $path)) {
             if (function_exists('logger')) {
                 logger()->warning("embassy.llms.path '{$path}' is not a plain absolute path; llms.txt route not registered.");
             }

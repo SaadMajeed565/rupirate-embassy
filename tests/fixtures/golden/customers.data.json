@@ -1,0 +1,14 @@
+{
+  "customer": {
+    "id": 42,
+    "name": "Ahmed",
+    "balance": 1500
+  },
+  "invoices": [
+    {
+      "number": 1042,
+      "amount": 1500,
+      "status": "unpaid"
+    }
+  ]
+}

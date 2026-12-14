@@ -13,28 +13,10 @@ return [
     */
     'path' => env('EMBASSY_PATH', resource_path('embassy')),
 
-    /*
-    |--------------------------------------------------------------------------
-    | Signing secret for agent action tokens
-    |--------------------------------------------------------------------------
-    | Set EMBASSY_SECRET to a long random string (32+ characters), or
-    | leave null to derive one from APP_KEY (HMAC-SHA256,
-    | domain-separated). Rotating the secret
-    | invalidates outstanding agent form tokens (they are short-lived).
-    | Rendering an agent form with no secret and no APP_KEY is an error.
-    */
-    'secret' => env('EMBASSY_SECRET'),
-
-    /*
-    |--------------------------------------------------------------------------
-    | Strict mode
-    |--------------------------------------------------------------------------
-    | null = strict everywhere except production. Strict mode throws with
-    | filename + line on missing placeholder data and definition errors.
-    | Production renders missing values empty (and logs) — raw placeholders
-    | never leak to an agent.
-    */
-    'strict' => env('EMBASSY_STRICT'),
+    // Strict mode follows Laravel's environment: strict outside
+    // production (uses APP_ENV). Strict throws with filename + line on
+    // missing placeholder data and definition errors; production renders
+    // missing values empty (and logs) so raw placeholders never leak.
 
     // Emit the untrusted-data notice at the top of the agent output.
     'mark_untrusted' => env('EMBASSY_MARK_UNTRUSTED', true),
@@ -44,28 +26,15 @@ return [
     // shorter TTL.
     'token_ttl' => env('EMBASSY_TOKEN_TTL', 900),
 
-    /*
-    |--------------------------------------------------------------------------
-    | One-time token claim store
-    |--------------------------------------------------------------------------
-    | Cache store used to claim token jtis atomically (Cache::add).
-    | MUST be a shared store with atomic add semantics in production
-    | (redis / memcached / database / dynamodb). Any other driver
-    | (file/array/session/apc/storage/failover/null/custom) is a
-    | production config error and will throw when a token is claimed,
-    | unless the custom driver is allowlisted below.
-    | null = the application's default cache store.
-    */
-    'claim_store' => env('EMBASSY_CLAIM_STORE'),
+    // One-time token claims use the app's default cache store
+    // (config('cache.default') / CACHE_STORE). In production it MUST be a
+    // shared store with atomic add semantics (redis / memcached / database
+    // / dynamodb); other drivers throw when a token is claimed unless the
+    // driver is allowlisted below.
 
     // Extra cache drivers you have verified are shared with atomic
     // add-if-absent semantics, allowlisted for production claims.
     'claim_store_trusted_drivers' => [],
-
-    // Auth guard whose user id binds action tokens (sub: user:<id>).
-    // null = the default guard. Set this when agents authenticate via
-    // a non-default guard (e.g. 'sanctum').
-    'guard' => env('EMBASSY_GUARD'),
 
     /*
     |--------------------------------------------------------------------------
@@ -119,10 +88,8 @@ return [
     // Supported: inertia, blade, livewire, html. Env sets one default only.
     'default_human' => env('EMBASSY_HUMAN_ADAPTER', 'inertia'),
 
-    // Base URL for absolute URLs in markdown action blocks. When null,
-    // app.url is used; if that is also unset, action URLs remain relative.
-    // Never derive this URL from the request Host header.
-    'base_url' => env('EMBASSY_BASE_URL'),
+    // Markdown action URLs use Laravel's APP_URL (config('app.url')). If it
+    // is unset, URLs remain relative. The request Host header is never used.
 
     // URL offered on a 409 (token already used) so the agent can check the
     // result. String, or null. Per-route check URL can be passed as the 3rd
