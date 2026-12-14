@@ -925,6 +925,26 @@ class CoreTest extends TestCase
         $this->assertStringContainsString("Token: {$fresh}", $md['body']);
     }
 
+    public function test_previous_input_filters_password_and_file_types_case_insensitively(): void
+    {
+        $form = [
+            'fields' => [
+                ['name' => 'credential', 'type' => 'PASSWORD'],
+                ['name' => 'attachment', 'type' => ' FILE '],
+                ['name' => 'comment', 'type' => 'text'],
+            ],
+        ];
+
+        $this->assertSame(
+            ['comment' => 'safe'],
+            SubmitResponseRenderer::previousInput([
+                'credential' => 'private',
+                'attachment' => 'private-file-name',
+                'comment' => 'safe',
+            ], $form),
+        );
+    }
+
     public function test_submit_invalid_generic403_and_reused409_check_url(): void
     {
         $invalid = SubmitResponseRenderer::render([
