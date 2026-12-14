@@ -117,9 +117,11 @@ class EmbassyServiceProvider extends ServiceProvider
                     || str_starts_with($middleware, 'embassy.token:')
                     || $middleware === EmbassyTokenMiddleware::class
                     || str_starts_with($middleware, EmbassyTokenMiddleware::class.':'));
-            foreach ($route->excludedMiddleware() as $middleware) {
-                if ($matches($middleware)) {
-                    return false; // embassy.token removed from this route
+            if (method_exists($route, 'excludedMiddleware')) {
+                foreach ($route->excludedMiddleware() as $middleware) {
+                    if ($matches($middleware)) {
+                        return false; // embassy.token removed from this route
+                    }
                 }
             }
             foreach ($route->gatherMiddleware() as $middleware) {

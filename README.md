@@ -28,7 +28,7 @@ See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
 ## Requirements
 
 - PHP 8.2+
-- Laravel 11 / 12 / 13
+- Laravel 10 / 11 / 12 / 13
 - Optional: `inertiajs/inertia-laravel` only if you use the Inertia human channel
 
 ## 1. Install
@@ -53,7 +53,7 @@ Notes:
 
 ## 2. Add `.md` middleware
 
-In `bootstrap/app.php`:
+In `bootstrap/app.php` (Laravel 11+):
 
 ```php
 use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
@@ -61,6 +61,15 @@ use Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware;
 ->withMiddleware(function (Middleware $middleware) {
     $middleware->prepend(EmbassyFormatMiddleware::class);
 })
+```
+
+On Laravel 10, prepend it in `app/Http/Kernel.php`:
+
+```php
+protected $middleware = [
+    \Rupirate\Embassy\Http\Middleware\EmbassyFormatMiddleware::class,
+    // ...
+];
 ```
 
 This lets `/customers/42.md` resolve to the same route as `/customers/42`.
@@ -204,6 +213,14 @@ curl -b /tmp/jar.txt -c /tmp/jar.txt -X POST https://app.test/customers/42/payme
 The token is signed, bound to the route, all route parameters, the method, and the subject (authenticated user id, or the guest session), and one-time.
 
 **Guests must keep cookies.** A guest token is bound to the session that rendered the form, so the submit must send the same session cookie (the `-c`/`-b` jar above). Without it you get a generic `403`. Authenticated agents are bound to the user id instead and do not need the session cookie, as long as they stay authenticated as the same user.
+
+Agent submits never receive browser redirects. Responses:
+
+- `200` — success (`Status: ok`), with flash message and `Location`/next link when present.
+- `202` — request received but not confirmed as success (`Status: received_unconfirmed`), with `Location`/next link when present.
+- `422` — validation failed; includes errors, previous input for fields declared in the NYML form, and a fresh token.
+- `403` — invalid/expired/wrong token or subject (generic message).
+- `409` — token already used; includes check-result link when configured.
 
 ## Inertia / Vue prop
 

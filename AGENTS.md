@@ -3,7 +3,7 @@
 ## Project
 - Package: `rupirate/embassy` (Laravel package).
 - Purpose: serve the same controller data as human UI (Inertia/Blade/Livewire/JSON) and agent UI (NYML markdown/HTML) with signed one-time form tokens.
-- PHP: 8.2+. Laravel: 11/12/13.
+- PHP: 8.2+. Laravel: 10/11/12/13.
 
 ## Structure
 - `src/EmbassyManager.php` — core negotiation/render orchestration.
@@ -18,7 +18,7 @@
 - Prefer middleware-first DX (`embassy.format`, `embassy.page`, `embassy.token`); do not force `Embassy::page()` in controllers. `Embassy::page()` is an explicit opt-in API only.
 - Keep controllers normal Laravel responses (`Inertia::render()`, `view()`, JSON). When using `embassy.page` middleware, call `Embassy::provide($data)` explicitly; middleware must not scrape response payloads.
 - Never make format detection an auth decision. Preserve escaping/safe-URL/untrusted-data behavior.
-- CSRF exemption: body `_embassy_token` only, only on routes running `embassy.token`; wrap the framework CSRF class for the Laravel version (PreventRequestForgery 13, ValidateCsrfToken 11/12).
+- CSRF exemption: body `_embassy_token` only, only on routes running `embassy.token`; wrap the framework CSRF class for the Laravel version (PreventRequestForgery 13, ValidateCsrfToken 11/12, VerifyCsrfToken 10 / fallback).
 - Do not break NYML compatibility/golden expectations unless intentionally updating spec and tests.
 
 ## README / docs writing style (lock this)
