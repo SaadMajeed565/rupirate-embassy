@@ -97,16 +97,22 @@ return [
     | AI user-agents
     |--------------------------------------------------------------------------
     | Requests whose User-Agent contains any of these (case-insensitive)
-    | get the agent HTML view (or markdown when Accept asks for it).
+    | get the agent markdown view. User-triggered agents come first.
     | Detection chooses the output FORMAT only — never authorization.
     */
     'ai_user_agents' => [
-        'GPTBot', 'ChatGPT-User', 'OAI-SearchBot',
-        'ClaudeBot', 'Claude-Web', 'anthropic-ai',
-        'PerplexityBot', 'Perplexity-User',
-        'Google-Extended', 'Applebot-Extended',
-        'CCBot', 'Bytespider', 'Amazonbot', 'Meta-ExternalAgent',
-        'cohere-ai', 'Diffbot', 'YouBot', 'DuckAssistBot',
+        'ChatGPT-User',
+        'Claude-User',
+        'Claude-Agent',
+        'Google-Agent',
+        'Perplexity-User',
+        'OAI-SearchBot',
+        'Claude-SearchBot',
+        'Google-GeminiNotebook',
+        'MistralAI-User',
+        'Meta-ExternalFetcher',
+        'Amzn-User',
+        'DuckAssistBot',
     ],
 
     // Default human HTML channel when multiple are available.

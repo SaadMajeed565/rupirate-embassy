@@ -141,7 +141,7 @@ class AuditRegressionTest extends TestCase
 
     public function test_page_middleware_without_provide_fails_closed_for_agents(): void
     {
-        $this->withHeaders(['User-Agent' => 'GPTBot'])->get('/no-provide/42')
+        $this->withHeaders(['User-Agent' => 'ChatGPT-User'])->get('/no-provide/42')
             ->assertStatus(406)
             ->assertDontSee('HUMAN-ONLY');
         // Humans are unaffected.

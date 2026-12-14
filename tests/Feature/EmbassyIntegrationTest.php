@@ -91,7 +91,7 @@ class EmbassyIntegrationTest extends TestCase
 
     public function test_ai_user_agent_gets_agent_markdown_with_token_action(): void
     {
-        $response = $this->withHeaders(['User-Agent' => 'GPTBot/1.0'])->get('/customers/42');
+        $response = $this->withHeaders(['User-Agent' => 'ChatGPT-User/1.0'])->get('/customers/42');
 
         $response->assertOk();
         $response->assertHeader('Content-Type', 'text/markdown; charset=utf-8');
@@ -129,7 +129,7 @@ class EmbassyIntegrationTest extends TestCase
     /** @return array{0:string,1:string,2:string} token + session cookie (cookie-keeping guest agent) */
     private function agentToken(): array
     {
-        $response = $this->withHeaders(['Accept' => 'text/markdown', 'User-Agent' => 'ClaudeBot'])->get('/customers/42');
+        $response = $this->withHeaders(['Accept' => 'text/markdown', 'User-Agent' => 'Claude-User'])->get('/customers/42');
         preg_match('/^Token: (\S+)$/m', $response->getContent(), $m);
         $this->assertNotEmpty($m[1] ?? null, 'agent page should carry a token');
         foreach ($response->headers->getCookies() as $cookie) {

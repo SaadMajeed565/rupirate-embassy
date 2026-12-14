@@ -19,7 +19,7 @@ See [docs/nyml.md](docs/nyml.md) for the NYML language reference.
 | Visitor | Response |
 |---|---|
 | Normal browser | Your normal controller response |
-| AI user-agent (`GPTBot`, `ClaudeBot`, etc.) | Agent markdown from your `.nyml` |
+| AI user-agent (`ChatGPT-User`, `Claude-User`, etc.) | Agent markdown from your `.nyml` |
 | `Accept: text/markdown` or `/page.md` | Agent markdown |
 | `Accept: application/json` (json channel configured) | JSON |
 
@@ -194,7 +194,7 @@ Agent markdown (use a cookie jar — see step 7; add your auth cookie/session if
 ```bash
 curl -c /tmp/jar.txt -H "Accept: text/markdown" https://app.test/customers/42
 curl -c /tmp/jar.txt https://app.test/customers/42.md
-curl -c /tmp/jar.txt -A "GPTBot" https://app.test/customers/42
+curl -c /tmp/jar.txt -A "ChatGPT-User" https://app.test/customers/42
 ```
 
 Returns NYML markdown with a described action and signed `_embassy_token`.
