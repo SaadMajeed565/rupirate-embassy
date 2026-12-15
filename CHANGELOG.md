@@ -1,36 +1,35 @@
 # Changelog
 
-## Unreleased
-
-### Changed
-- **Breaking:** NYML page shape is now `show.meta` + `show.page`. Move page title to `meta.title` and content under `page`. `meta.cache: true|false` controls HTTP cache header for safe agent pages (pages with agent forms stay non-cacheable).
-- Local `.md` preview is ASCII-framed for local `APP_ENV` only; NYML-rendered content stays unchanged.
+## 0.6.0 — 2026-12-15
 
 ### Added
 - `embassy:make` command to scaffold NYML pages, including optional agent form route/params/fields.
 - Laravel 10 support (`illuminate/* ^10.0`, Testbench `^8.0`, PHPUnit `^10.5`) and CI coverage across Laravel 10-13.
+- NYML `meta.cache: true|false` controls the HTTP cache header for safe agent pages (pages with agent forms stay non-cacheable).
+- Local `.md` preview is ASCII-framed (`RUPIRATE EMBASSY` banner, framed section headings) for local `APP_ENV` only; NYML-rendered content stays unchanged.
+- User-triggered AI user-agents (`ChatGPT-User`, `Claude-User`, etc.) are detected first in `embassy.ai_user_agents`.
 - Vendored golden fixtures (`tests/fixtures/golden`) so `GoldenTest` runs in CI instead of being skipped; reference goldens still take precedence via `NYML_GOLDEN_DIR`.
 - Shared SQL-backed claim-store test proving one-time tokens cannot be replayed across store instances.
 
+### Changed (breaking)
+- NYML page shape is now `show.meta` + `show.page`. Move the page title to `meta.title` (required) and content under `page:`.
+- Agent/AI-user-agent requests now receive markdown (`text/markdown`) only. HTML agent rendering and HTML submit responses were removed.
+- The `.md` URL suffix now runs only when Laravel's `APP_ENV` is `local`; elsewhere it returns `404` unless an explicit `*.md` route exists. `Accept: text/markdown` and AI user-agent negotiation are unchanged.
+- Removed redundant overrides in favour of Laravel-native config: `EMBASSY_SECRET` (use `APP_KEY`), `EMBASSY_CLAIM_STORE` (use `CACHE_STORE`), `EMBASSY_GUARD` (use the default/`AUTH_GUARD`), `EMBASSY_BASE_URL` (use `APP_URL`), and `EMBASSY_STRICT` (follows `APP_ENV`: strict outside production).
+- Removed leftover HTML-path helpers: unused `AcceptNegotiator::acceptsMarkdown()`, the `PlaceholderEngine` alias, and the HTML token fallback in the testing helper.
+
 ### Fixed
+- **Security:** agent action URLs use the canonical `APP_URL` or stay relative; the request `Host` header is never used (host-header poisoning).
+- **Security:** data values can no longer start a heading, list, blockquote, or thematic break when a template leaves leading whitespace before the placeholder (previously only a bare line-start placeholder was neutralised).
+- **Security:** `embassy:validate` warns when a page uses the `|raw` formatter (escaping bypass); docs call out trusted-only use.
 - Ambiguous agent submit redirects (no explicit success flash/errors) now return HTTP 202 with `Status: received_unconfirmed` instead of looking like a confirmed 200 success.
+- Previous-input echo for validation responses is emitted only when a resolved form schema is available (safe field allowlist); unresolved-form 422s no longer echo request input.
 - Missing placeholder data in `when`/`unless` now fails in strict mode (same as other placeholders) instead of silently hiding/showing blocks.
 - `ActionToken::verify()` with `claim => true` but no claim store now returns `false` instead of throwing.
-- CSRF wrapper now respects framework static `neverVerify` via late static binding; minor `.md` route-detection cleanup.
-- CSRF exemption callback now guards `Route::excludedMiddleware()` for Laravel 10 route API compatibility.
-- **Security:** data values can no longer start a heading, list, blockquote, or thematic break when a template leaves leading whitespace before the placeholder (previously only a bare line-start placeholder was neutralised).
 - `ActionToken::verify(claim: true, stage: 'auth')` no longer returns `false` for a valid token; pre-controller stages verify without claiming, matching `claim()`'s `not_claimed`.
-- `embassy:make` creates directories with `0755` instead of `0777`.
-
-### Changed
-- Local `.md` responses now prepend an ASCII `RUPIRATE EMBASSY` banner and frame NYML section headings; NYML-rendered content itself stays unchanged. `Accept: text/markdown` and AI user-agent output stay canonical.
-- The `.md` URL suffix now runs only when Laravel's `APP_ENV` is `local` (checked via `app()->environment('local')`); elsewhere it returns `404` unless an explicit `*.md` route exists. `Accept: text/markdown` and AI user-agent negotiation are unchanged.
-- Previous-input echo for validation responses is emitted only when a resolved form schema is available (safe field allowlist); unresolved-form 422s no longer echo request input.
-- Agent/AI-user-agent requests now receive markdown (`text/markdown`) only. HTML agent rendering and HTML submit responses were removed; `.md` and `Accept: text/markdown` behavior is unchanged.
-- Removed leftover HTML-path helpers: unused `AcceptNegotiator::acceptsMarkdown()`, the `PlaceholderEngine` alias, and the HTML token fallback in the testing helper.
-- **Breaking:** removed redundant overrides in favour of Laravel-native config: `EMBASSY_SECRET` (use `APP_KEY`), `EMBASSY_CLAIM_STORE` (use `CACHE_STORE`), `EMBASSY_GUARD` (use the default/`AUTH_GUARD`), `EMBASSY_BASE_URL` (use `APP_URL`), and `EMBASSY_STRICT` (follows `APP_ENV`: strict outside production).
-- **Security:** `embassy:validate` warns when a page uses the `|raw` formatter (escaping bypass); docs call out trusted-only use.
+- CSRF wrapper now respects framework static `neverVerify` via late static binding and guards `Route::excludedMiddleware()` for Laravel 10 route API compatibility.
 - The `llms.txt` route path now rejects `..` segments.
+- `embassy:make` creates directories with `0755` instead of `0777`.
 
 ## 0.5.0 — 2026-12-12
 

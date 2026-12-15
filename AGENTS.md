@@ -2,7 +2,7 @@
 
 ## Project
 - Package: `rupirate/embassy` (Laravel package).
-- Purpose: serve the same controller data as human UI (Inertia/Blade/Livewire/JSON) and agent UI (NYML markdown/HTML) with signed one-time form tokens.
+- Purpose: serve the same controller data as human UI (Inertia/Blade/Livewire/JSON) and agent UI (NYML markdown) with signed one-time form tokens.
 - PHP: 8.2+. Laravel: 10/11/12/13.
 
 ## Structure
