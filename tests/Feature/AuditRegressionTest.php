@@ -217,6 +217,40 @@ class AuditRegressionTest extends TestCase
         }
     }
 
+    public function test_validate_accepts_content_formatters_and_nested_each(): void
+    {
+        $dir = sys_get_temp_dir().'/embassy-content-'.uniqid();
+        mkdir($dir, 0755, true);
+        file_put_contents($dir.'/pages.nyml', implode("\n", [
+            'show:',
+            '  meta:',
+            '    title: Post',
+            '  page:',
+            '    body: :post.body|markdown',
+            '    rich: :post.html|html',
+            '    compiled: :post.blocks|blocks',
+            '    blocks:',
+            '      each:',
+            '        head:',
+            '          when: :type = heading',
+            '          text: ## :text',
+            '        para:',
+            '          when: :type = paragraph',
+            '          text: :text',
+            '',
+        ]));
+        config()->set('embassy.path', $dir);
+
+        try {
+            $code = Artisan::call('embassy:validate');
+            $this->assertSame(0, $code, Artisan::output());
+            $this->assertStringNotContainsString('uses |raw', Artisan::output());
+        } finally {
+            @unlink($dir.'/pages.nyml');
+            @rmdir($dir);
+        }
+    }
+
     public function test_negotiate_facade_alias_still_works(): void
     {
         $this->assertSame('Customers/Show', Negotiate::componentFor('customers.show'));

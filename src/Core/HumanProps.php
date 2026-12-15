@@ -15,7 +15,9 @@ use Traversable;
  * escaping: template markdown is parsed FIRST, then data values are
  * inserted, so a name containing ** or [x](y) stays literal text. Data
  * values get no backslash or HTML-entity escaping (Vue escapes on
- * output); |raw values are also shown as text.
+ * output); |raw values are also shown as text. Content formatters
+ * (|markdown, |html, |blocks) resolve to plain text here: structure as
+ * text lines, links as their label, never markdown syntax.
  *
  * A string without a link stays a string. A string with a link becomes a
  * list of segments [{text}, {text, href}, ...], href through the scheme
@@ -72,7 +74,7 @@ final class HumanProps
             $strings['title'] = self::plainValue(ltrim((string) $title->value, "# "), $data, null, $strict, $title->line, $filename);
         }
 
-        $walk = static function (Node $node, string $prefix, ?string $owner) use (
+        $walk = static function (Node $node, string $prefix, ?string $owner, mixed $item = null) use (
             &$walk, &$strings, &$lists, &$forms, $plain, $data, $routes, $strict, $filename, $options
         ): void {
             // Audience blocks are transparent to key paths and file
@@ -85,20 +87,21 @@ final class HumanProps
                     continue;
                 }
                 if ($key === 'human_only') {
-                    if (Condition::visible($child, $data, $filename, $strict)) {
-                        $walk($child, $prefix, $owner);
+                    if (Condition::visible($child, $data, $filename, $strict, $item)) {
+                        $walk($child, $prefix, $owner, $item);
                     }
 
                     continue;
                 }
-                if (! Condition::visible($child, $data, $filename, $strict)) {
+                if (! Condition::visible($child, $data, $filename, $strict, $item)) {
                     continue;
                 }
                 $path = $prefix !== '' ? "{$prefix}.{$key}" : $key;
                 if ($child->isLeaf()) {
-                    $strings[$path] = $plain($child);
+                    $strings[$path] = $plain($child, $item);
                 } elseif ($key === 'form') {
-                    $resolved = FormResolver::resolve($child, $data, [
+                    $formData = is_array($item) ? array_merge($data, $item) : $data;
+                    $resolved = FormResolver::resolve($child, $formData, [
                         'routes' => $routes,
                         'strict' => $strict,
                         'filename' => $filename,
@@ -122,19 +125,37 @@ final class HumanProps
                         'agent' => $resolved['agent'],
                     ];
                 } elseif ($child->has('each')) {
-                    $source = $data[$key] ?? null;
+                    $source = $item !== null && Compat::scopeHas($item, $key)
+                        ? Compat::scopeGet($item, $key)
+                        : ($data[$key] ?? null);
                     $items = self::items($source);
                     $entry = [];
                     if ($child->has('heading')) {
-                        $entry['heading'] = $plain($child->get('heading'));
+                        $entry['heading'] = $plain($child->get('heading'), $item);
                     }
                     $eachNode = $child->get('each');
-                    $entry['items'] = array_map(
-                        static fn (mixed $item): string|array => $plain($eachNode, $item),
-                        $items,
-                    );
+                    if ($eachNode->isBlock()) {
+                        // Nested template: each item becomes a map of the
+                        // visible template keys to plain values, so the
+                        // human side can switch on which keys are present.
+                        $entry['items'] = array_map(
+                            static fn (mixed $eachItem): array => self::templateProps(
+                                $eachNode,
+                                $data,
+                                $eachItem,
+                                $strict,
+                                $filename,
+                            ),
+                            $items,
+                        );
+                    } else {
+                        $entry['items'] = array_map(
+                            static fn (mixed $eachItem): string|array => $plain($eachNode, $eachItem),
+                            $items,
+                        );
+                    }
                     if ($items === [] && $child->has('empty')) {
-                        $entry['empty'] = $plain($child->get('empty'));
+                        $entry['empty'] = $plain($child->get('empty'), $item);
                     }
                     $pagination = self::pagination($source);
                     if ($pagination !== null || $child->has('pagination')) {
@@ -142,7 +163,7 @@ final class HumanProps
                     }
                     $lists[$path] = $entry;
                 } else {
-                    $walk($child, $path, $path);
+                    $walk($child, $path, $path, $item);
                 }
             }
         };
@@ -150,6 +171,58 @@ final class HumanProps
         $walk($contentNode, '', null);
 
         return ['strings' => $strings, 'lists' => $lists, 'forms' => $forms];
+    }
+
+    /**
+     * Plain props for one nested each: template item: visible leaf keys
+     * map to plain values, nested each: blocks map to their items list,
+     * other blocks recurse. when:/unless: test the item, matching the
+     * agent renderer.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function templateProps(
+        Node $template,
+        array $data,
+        mixed $item,
+        bool $strict,
+        ?string $filename,
+    ): array {
+        $out = [];
+        foreach ($template->children as $key => $child) {
+            if ($key === 'agent_only' || $key === 'when' || $key === 'unless'
+                || $key === 'vars' || $key === 'let' || $key === 'form') {
+                continue;
+            }
+            if ($key === 'human_only') {
+                if (Condition::visible($child, $data, $filename, $strict, $item)) {
+                    $out = array_merge($out, self::templateProps($child, $data, $item, $strict, $filename));
+                }
+                continue;
+            }
+            if (! Condition::visible($child, $data, $filename, $strict, $item)) {
+                continue;
+            }
+            if ($child->isLeaf()) {
+                $out[$key] = self::plainValue((string) $child->value, $data, $item, $strict, $child->line, $filename);
+            } elseif ($child->has('each')) {
+                $source = $item !== null && Compat::scopeHas($item, $key)
+                    ? Compat::scopeGet($item, $key)
+                    : ($data[$key] ?? null);
+                $eachNode = $child->get('each');
+                $out[$key] = array_map(
+                    static fn (mixed $eachItem): mixed => $eachNode->isBlock()
+                        ? self::templateProps($eachNode, $data, $eachItem, $strict, $filename)
+                        : self::plainValue((string) $eachNode->value, $data, $eachItem, $strict, $eachNode->line, $filename),
+                    self::items($source),
+                );
+            } else {
+                $out[$key] = self::templateProps($child, $data, $item, $strict, $filename);
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -215,6 +288,7 @@ final class HumanProps
                 'line' => $line,
                 'filename' => $filename,
                 'escape_values' => false,
+                'content_plain' => true,
             ]), 1);
             $values[] = $rendered;
 

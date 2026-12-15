@@ -300,6 +300,51 @@ fields:
 
 `value:` and `label:` are placeholder templates rendered per item; omit them and the value defaults to the item's `id`, the label to its `name`. Static entries combine with the loop in authored order.
 
+## Long-form content (blogs, CMS pages)
+
+A blog body is author-written data, not template. Compile it with a content formatter instead of `|raw`:
+
+```nyml
+show:
+  meta:
+    title: :post.title
+    cache: true
+  page:
+    byline: By :post.author.name — :post.published_at|date(d M Y)
+    body: :post.body|markdown
+```
+
+The controller stays normal:
+
+```php
+use Rupirate\Embassy;
+
+public function show(Post $post)
+{
+    $data = ['post' => $post->only('title', 'body', 'published_at') + [
+        'author' => ['name' => $post->author->name],
+    ]];
+
+    Embassy::provide($data);
+
+    return view('posts.show', $data);
+}
+```
+
+Pick the formatter that matches how the body is stored:
+
+- `:post.body|markdown` — Markdown text
+- `:post.body|html` — HTML from a rich-text editor (TipTap, CKEditor, TinyMCE, Filament RichEditor)
+- `:post.blocks|blocks` — block array or JSON (Editor.js, BlockNote, TipTap document)
+
+All three compile to the same typed blocks and render sanitized agent Markdown: scripts, event handlers, and form controls are dropped, URLs go through the safe allowlist, headings are demoted so a post cannot fake the page title, and plain text is escaped so content cannot spoof an `[Action]` form block. Emphasis, links, lists, code, images, and tables survive. Human props get the same content as plain text.
+
+Check it:
+
+```bash
+curl -H "Accept: text/markdown" https://app.test/posts/42
+```
+
 ## Testing the guest agent flow
 
 Guest tokens are session-bound and Laravel's test client does not persist cookies across requests, so use the bundled trait:

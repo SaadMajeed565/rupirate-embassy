@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Long-form content compiler (`Rupirate\Embassy\Core\Content`): Markdown, HTML (rich-text editor output), and block arrays (generic, Editor.js, BlockNote, TipTap/ProseMirror) compile to the same typed blocks — heading, paragraph, list, quote, code, image, table, divider — and render sanitized agent markdown. Scripts, event handlers, and form controls are dropped; URLs use the safe allowlist; headings are demoted one level; plain text is escaped so content cannot spoof page structure or a fake `[Action]` form block.
+- Content formatters `|markdown`, `|html`, and `|blocks` (general names, last in the chain, never combined with `|raw`; `embassy:validate` accepts them without the `|raw` warning). Human props resolve them to plain text.
+- Nested `each:` block templates: `each` can hold a template block rendered per item, with `when:`/`unless:` inside it testing item fields; nested lists read from the current item first. Single-line `each`, `heading`, `empty`, and pagination are unchanged.
+- Equality conditions: `when: :type = heading` / `when: :status != draft` (bare, quoted, numeric, or boolean/null literals), backward compatible with truthiness conditions.
+
 ## 0.6.0 — 2026-12-15
 
 ### Added

@@ -8,14 +8,25 @@ use DateTimeImmutable;
 use DateTimeInterface;
 
 /**
- * The fixed v0.3 formatter set: number, money, date, upper, title, raw.
- * An unknown formatter is an error, never silence. Arguments go in
- * parentheses and contain no colons.
+ * The formatter set: number, money, date, upper, lower, title, default,
+ * count, bool, json, raw, plus the content formatters markdown, html,
+ * and blocks, which compile long-form author content through the
+ * Content sanitizer. An unknown formatter is an error, never silence.
+ * Arguments go in parentheses and contain no colons.
  */
 final class Formatters
 {
     /** @var list<string> */
-    public const NAMES = ['raw', 'number', 'money', 'date', 'upper', 'lower', 'title', 'default', 'count', 'bool', 'json'];
+    public const NAMES = ['raw', 'number', 'money', 'date', 'upper', 'lower', 'title', 'default', 'count', 'bool', 'json', 'markdown', 'html', 'blocks'];
+
+    /**
+     * Formatters whose output is already sanitized markdown (or plain
+     * text for human props): TextRenderer must not escape it again, and
+     * it must be the last formatter in the chain.
+     *
+     * @var list<string>
+     */
+    public const CONTENT = ['markdown', 'html', 'blocks'];
 
     private function __construct() {}
 
@@ -53,7 +64,9 @@ final class Formatters
 
     /**
      * Apply one formatter. "raw" is handled by the caller (it only disables
-     * escaping) and returns the stringified value here.
+     * escaping) and returns the stringified value here. Content formatters
+     * return sanitized markdown, or plain text when $plain is set (human
+     * props never receive markdown syntax).
      */
     public static function apply(
         string $name,
@@ -62,6 +75,7 @@ final class Formatters
         string $path,
         ?int $line,
         ?string $filename,
+        bool $plain = false,
     ): string {
         return match ($name) {
             'number' => self::number($value, $path, $line, $filename),
@@ -75,8 +89,58 @@ final class Formatters
             'bool' => self::boolValue($value),
             'json' => self::jsonValue($value, $path, $line, $filename),
             'raw' => Compat::stringify($value, $path, $line, $filename),
+            'markdown' => self::content($value, $path, $line, $filename, $plain, 'markdown'),
+            'html' => self::content($value, $path, $line, $filename, $plain, 'html'),
+            'blocks' => self::content($value, $path, $line, $filename, $plain, 'blocks'),
             default => throw new NymlError("unknown formatter |{$name} on :{$path}", $line, $filename),
         };
+    }
+
+    /**
+     * Compile long-form content through the Content sanitizer. Unlike
+     * |raw this is safe for author-written content: structure survives,
+     * scripts, unsafe URLs, and fake Embassy structure do not.
+     */
+    private static function content(
+        mixed $value,
+        string $path,
+        ?int $line,
+        ?string $filename,
+        bool $plain,
+        string $kind,
+    ): string {
+        if ($value === null || $value === '') {
+            return '';
+        }
+        try {
+            $blocks = match ($kind) {
+                'markdown' => Content::fromMarkdown(self::contentString($value, $path, $kind, $line, $filename)),
+                'html' => Content::fromHtml(self::contentString($value, $path, $kind, $line, $filename)),
+                default => Content::fromBlocks($value),
+            };
+        } catch (NymlError $e) {
+            throw new NymlError(":{$path}|{$kind} ".$e->getMessage(), $line, $filename);
+        }
+
+        return $plain ? Content::renderPlain($blocks) : Content::renderMarkdown($blocks);
+    }
+
+    private static function contentString(
+        mixed $value,
+        string $path,
+        string $kind,
+        ?int $line,
+        ?string $filename,
+    ): string {
+        if (! is_string($value) && ! is_numeric($value)) {
+            throw new NymlError(
+                ":{$path}|{$kind} needs a string, got ".Compat::pyTypeName($value),
+                $line,
+                $filename,
+            );
+        }
+
+        return (string) $value;
     }
 
     public static function number(mixed $value, string $path, ?int $line, ?string $filename): string

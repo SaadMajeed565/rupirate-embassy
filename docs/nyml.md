@@ -187,6 +187,9 @@ Available formatters:
 | `bool` | `:active\|bool` | `true` or `false` |
 | `json` | `:payload\|json` | JSON string (escaped like other values; add `\|raw` for literal JSON) |
 | `raw` | `:html\|raw` | Skip value escaping (trusted content only) |
+| `markdown` | `:post.body\|markdown` | Compile Markdown content to sanitized blocks (see Long-form content) |
+| `html` | `:post.body\|html` | Compile HTML content to sanitized blocks |
+| `blocks` | `:post.blocks\|blocks` | Compile a block array / JSON to sanitized blocks |
 
 Notes:
 - **`|raw` disables value escaping.** Use it only for trusted, developer-authored or already-sanitized values. Applying it to user-supplied data lets that data create live links, HTML entities, or Markdown structure in agent output. `php artisan embassy:validate` warns when a file uses `|raw`.
@@ -194,6 +197,7 @@ Notes:
 - Formatter arguments go in parentheses and must not contain `:`.
 - In NYML, formatter pipes are written as `|` (for example `:amount|number`).
 - In a Markdown table row, escape formatter pipes as `\|` so Markdown does not treat them as column separators. The table above uses `\|` for that reason.
+- Content formatters (`|markdown`, `|html`, `|blocks`) must be the last formatter in the chain and cannot combine with `|raw`. Their output is sanitized, so `embassy:validate` does not warn about them.
 
 ## Text and links
 
@@ -225,7 +229,7 @@ inactive:
 Rules:
 - `when` shows the block only when the value is truthy.
 - `unless` shows the block only when the value is not truthy.
-- Use a placeholder (`:path`) or a literal (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`, `null`, or `~`).
+- Use a placeholder (`:path`), an equality test (`:type = heading`, `:status != draft`; the literal may be bare, quoted, numeric, or `true`/`false`/`null`), or a literal (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`, `null`, or `~`).
 - A bare path without a leading `:` (for example `when: customer.overdue`) is an error. It is never treated as truthy.
 - Conditionals work on any block, including `form` blocks and blocks inside `human_only:` / `agent_only:`.
 
@@ -262,6 +266,58 @@ invoices:
 ```
 
 Pagination fields are available under `:pagination.*` (for example `prev_url`, `next_url`, `current_page`). A `pagination` block is rendered as pagination only inside a list block that has `each`.
+
+### Nested templates
+
+`each` can also hold a template block instead of one line. The template renders once per item, and `when:` / `unless:` inside it test item fields, so one template can switch shape per item:
+
+```nyml
+blocks:
+  each:
+    head:
+      when: :type = heading
+      text: ## :text
+    para:
+      when: :type = paragraph
+      text: :text
+    items_list:
+      when: :type = list
+      items:
+        each: - :text
+```
+
+Rules:
+- Template keys are yours to name; only blocks whose condition passes render for an item.
+- Items are separated by a blank line.
+- A nested list inside the template reads from the current item first (`items:` above reads the item's `items` field), then page data.
+- `heading:` and `empty:` work the same as the one-line form.
+
+## Long-form content (`|markdown`, `|html`, `|blocks`)
+
+Human-written body content (a blog post, a CMS page) is data, not template. The content formatters compile it to typed blocks — heading, paragraph, list, quote, code, image, table, divider — and render sanitized Markdown:
+
+```nyml
+show:
+  meta:
+    title: :post.title
+    cache: true
+  page:
+    byline: By :post.author.name
+    body: :post.body|markdown
+```
+
+- `|markdown` takes a Markdown string: headings, paragraphs, lists, links, images, code fences, quotes, tables, emphasis.
+- `|html` takes an HTML string, as rich-text editors produce: headings, paragraphs, lists, links, images, code, quotes, tables.
+- `|blocks` takes a block array (or its JSON string): generic `{type, text, level, items, ...}` blocks, Editor.js `{blocks: [...]}`, BlockNote block lists, and TipTap/ProseMirror `{type: doc, content: [...]}` documents.
+
+Sanitizing is the same for all three:
+
+- Scripts, raw HTML, event handlers, and form controls are dropped.
+- Link and image URLs keep only `http`, `https`, `mailto`, `tel`, and site-relative URLs; anything else becomes `#`.
+- Headings are demoted one level, so content cannot fake the page title.
+- Plain text is escaped, so content cannot spoof page structure or a fake `[Action]` form block. Intended emphasis, links, and code survive.
+
+Unlike `|raw`, content formatters are safe for author-written content. On the human side the same placeholder resolves to plain text: structure as text lines, links as their label, no Markdown syntax.
 
 ## Forms
 

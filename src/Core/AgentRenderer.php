@@ -69,15 +69,18 @@ class AgentRenderer
         }
 
         $blocks = [];
-        $emitText = static function (string $value, ?int $line) use (&$blocks, $data, $strict, $filename): void {
+        $emitText = static function (string $value, ?int $line, mixed $item = null) use (&$blocks, $data, $strict, $filename): void {
             $blocks[] = TextRenderer::render($value, $data, [
+                'item' => $item,
                 'strict' => $strict,
                 'line' => $line,
                 'filename' => $filename,
             ]);
         };
 
-        $walk = function (Node $node) use (
+        // $item is the current each: item scope (null outside a list);
+        // item fields shadow page data in placeholders and conditions.
+        $walk = function (Node $node, mixed $item = null) use (
             &$walk, &$blocks, $emitText, $data, $strict, $filename,
             $secret, $routes, $baseUrl, $tokenTtl, $opts,
         ): void {
@@ -92,17 +95,17 @@ class AgentRenderer
                     continue;
                 }
                 if ($key === 'agent_only') {
-                    if (Condition::visible($child, $data, $filename, $strict)) {
-                        $walk($child);
+                    if (Condition::visible($child, $data, $filename, $strict, $item)) {
+                        $walk($child, $item);
                     }
 
                     continue;
                 }
-                if (! Condition::visible($child, $data, $filename, $strict)) {
+                if (! Condition::visible($child, $data, $filename, $strict, $item)) {
                     continue;
                 }
                 if ($child->isLeaf()) {
-                    $emitText((string) $child->value, $child->line);
+                    $emitText((string) $child->value, $child->line, $item);
                 } elseif ($key === 'form') {
                     // Default-deny first: a human-only form must not
                     // break agent rendering via its route/params.
@@ -111,7 +114,8 @@ class AgentRenderer
                         || strtolower((string) $agentNode->value) !== 'true') {
                         continue;
                     }
-                    $resolved = FormResolver::resolve($child, $data, [
+                    $formData = is_array($item) ? array_merge($data, $item) : $data;
+                    $resolved = FormResolver::resolve($child, $formData, [
                         'routes' => $routes,
                         'strict' => $strict,
                         'filename' => $filename,
@@ -148,18 +152,44 @@ class AgentRenderer
                 } elseif ($child->has('each')) {
                     if ($child->has('heading')) {
                         $heading = $child->get('heading');
-                        $emitText((string) $heading->value, $heading->line);
+                        $emitText((string) $heading->value, $heading->line, $item);
                     }
-                    $source = $data[$key] ?? null;
+                    // Nested lists read from the current item first, so a
+                    // block template can loop its own sub-items.
+                    $source = $item !== null && Compat::scopeHas($item, $key)
+                        ? Compat::scopeGet($item, $key)
+                        : ($data[$key] ?? null);
                     $items = HumanProps::items($source);
                     $eachNode = $child->get('each');
-                    if ($items !== []) {
+                    if ($items !== [] && $eachNode->isBlock()) {
+                        // Nested template: each item renders the template
+                        // block; when:/unless: inside it test item fields
+                        // (e.g. ':type = heading'), so one template can
+                        // switch shape per item. Items are separated by a
+                        // blank line, template lines by single newlines.
+                        $renderedItems = [];
+                        foreach ($items as $eachItem) {
+                            $before = count($blocks);
+                            $walk($eachNode, $eachItem);
+                            $itemBlocks = array_splice($blocks, $before);
+                            $itemBlocks = array_values(array_filter(
+                                $itemBlocks,
+                                static fn (string $b): bool => trim($b) !== '',
+                            ));
+                            if ($itemBlocks !== []) {
+                                $renderedItems[] = implode("\n", $itemBlocks);
+                            }
+                        }
+                        if ($renderedItems !== []) {
+                            $blocks[] = implode("\n\n", $renderedItems);
+                        }
+                    } elseif ($items !== []) {
                         $renderedItems = array_map(
-                            static fn (mixed $item): string => TextRenderer::render(
+                            static fn (mixed $eachItem): string => TextRenderer::render(
                                 (string) $eachNode->value,
                                 $data,
                                 [
-                                    'item' => $item,
+                                    'item' => $eachItem,
                                     'strict' => $strict,
                                     'line' => $eachNode->line,
                                     'filename' => $filename,
@@ -170,7 +200,7 @@ class AgentRenderer
                         $blocks[] = implode("\n", $renderedItems);
                     } elseif ($child->has('empty')) {
                         $empty = $child->get('empty');
-                        $emitText((string) $empty->value, $empty->line);
+                        $emitText((string) $empty->value, $empty->line, $item);
                     }
                     $pagination = HumanProps::pagination($source);
                     $pNode = $child->get('pagination');
@@ -199,7 +229,7 @@ class AgentRenderer
                         }
                     }
                 } else {
-                    $walk($child);
+                    $walk($child, $item);
                 }
             }
         };

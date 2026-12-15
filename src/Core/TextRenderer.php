@@ -55,7 +55,7 @@ class TextRenderer
      * true).
      *
      * @param  array<string, mixed>  $data
-     * @param  array{item?: mixed, strict?: bool, line?: ?int, filename?: ?string, escape_values?: bool, escapeValues?: bool}  $options
+     * @param  array{item?: mixed, strict?: bool, line?: ?int, filename?: ?string, escape_values?: bool, escapeValues?: bool, content_plain?: bool}  $options
      */
     public static function render(string $text, array $data, array $options = []): string
     {
@@ -67,6 +67,8 @@ class TextRenderer
         // Syntax linting is separate from missing-data strictness so
         // tooling (embassy:validate) can check syntax without data.
         $strictSyntax = $options['strict_syntax'] ?? $strict;
+        // Human props render content formatters as plain text, never markdown.
+        $contentPlain = $options['content_plain'] ?? false;
 
         $scopes = [];
         if ($item !== null) {
@@ -86,7 +88,7 @@ class TextRenderer
 
             $rendered = preg_replace_callback(
                 $pattern,
-                static function (array $m) use ($scopes, $data, $item, $strict, $curLine, $filename, $escapeValues, $textLine): string {
+                static function (array $m) use ($scopes, $data, $item, $strict, $curLine, $filename, $escapeValues, $textLine, $contentPlain): string {
                     // PREG_OFFSET_CAPTURE makes every matched group a
                     // [value, offset] pair (unmatched groups are null).
                     $group = static fn (mixed $g): ?string => is_array($g) ? (string) $g[0] : $g;
@@ -115,10 +117,23 @@ class TextRenderer
                     }
 
                     $raw = false;
-                    foreach ($formatters as [$name]) {
+                    $content = false;
+                    foreach ($formatters as $idx => [$name]) {
                         if ($name === 'raw') {
                             $raw = true;
-                            break;
+                        }
+                        if (in_array($name, Formatters::CONTENT, true)) {
+                            // Sanitized output must not be transformed or
+                            // un-escaped afterwards: content formatter last,
+                            // never combined with |raw.
+                            if ($idx !== count($formatters) - 1 || $raw) {
+                                throw new NymlError(
+                                    "|{$name} must be the last formatter on :{$path} and cannot combine with |raw",
+                                    $curLine,
+                                    $filename,
+                                );
+                            }
+                            $content = true;
                         }
                     }
 
@@ -127,11 +142,11 @@ class TextRenderer
                         if ($name === 'raw') {
                             continue;
                         }
-                        $out = Formatters::apply($name, $args, $value, $path, $curLine, $filename);
+                        $out = Formatters::apply($name, $args, $value, $path, $curLine, $filename, $contentPlain);
                         $value = $out;
                     }
                     $out ??= Compat::stringify($value, $path, $curLine, $filename);
-                    if ($escapeValues && ! $raw) {
+                    if ($escapeValues && ! $raw && ! $content) {
                         $out = Escaper::escapeValue($out);
                         // Prevent user-controlled values from creating markdown block
                         // structure when a placeholder is rendered at the start of a
