@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-17
 
 ### Added
 - Long-form content compiler (`Rupirate\Embassy\Core\Content`): Markdown, HTML (rich-text editor output), and block arrays (generic, Editor.js, BlockNote, TipTap/ProseMirror) compile to the same typed blocks — heading, paragraph, list, quote, code, image, table, divider — and render sanitized agent markdown. Scripts, event handlers, and form controls are dropped; URLs use the safe allowlist; headings are demoted one level; plain text is escaped so content cannot spoof page structure or a fake `[Action]` form block.
